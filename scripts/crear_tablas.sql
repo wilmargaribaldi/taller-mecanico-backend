@@ -198,12 +198,14 @@ CREATE TABLE detalle_repuesto (
 CREATE TABLE pago (
     id          BIGINT AUTO_INCREMENT NOT NULL,
     orden_id    BIGINT NOT NULL,
+    usuario_id  BIGINT NOT NULL,          -- usuario que registró el pago
     monto       NUMERIC(10,2) NOT NULL,
     medio_pago  VARCHAR(20) NOT NULL,
     fecha       TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     referencia  VARCHAR(50) NULL,
     CONSTRAINT pk_pago PRIMARY KEY (id),
     CONSTRAINT fk_pago_orden FOREIGN KEY (orden_id) REFERENCES orden_servicio (id),
+    CONSTRAINT fk_pago_usuario FOREIGN KEY (usuario_id) REFERENCES usuario (id),
     CONSTRAINT ck_pago_monto CHECK (monto > 0)
 ) ENGINE=InnoDB;
 
@@ -216,9 +218,12 @@ CREATE TABLE cotizacion (
     monto           NUMERIC(10,2) NOT NULL,
     estado          VARCHAR(15) NOT NULL,
     fecha_emision   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    fecha_respuesta TIMESTAMP NULL,
+    fecha_respuesta TIMESTAMP NULL,       -- fecha y hora de la aprobación o rechazo
+    usuario_id      BIGINT NULL,          -- usuario que registró la respuesta del cliente
+    medio_respuesta VARCHAR(20) NULL,     -- medio de la aprobación: PRESENCIAL, TELEFONO, WHATSAPP, CORREO...
     CONSTRAINT pk_cotizacion PRIMARY KEY (id),
     CONSTRAINT fk_cotizacion_orden FOREIGN KEY (orden_id) REFERENCES orden_servicio (id),
+    CONSTRAINT fk_cotizacion_usuario FOREIGN KEY (usuario_id) REFERENCES usuario (id),
     CONSTRAINT ck_cotizacion_monto CHECK (monto >= 0)
 ) ENGINE=InnoDB;
 
