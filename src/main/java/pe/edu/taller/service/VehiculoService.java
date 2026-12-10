@@ -1,16 +1,26 @@
 package pe.edu.taller.service;
 
-import java.util.List;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import pe.edu.taller.dto.VehiculoRequest;
 import pe.edu.taller.dto.VehiculoResponse;
+import pe.edu.taller.entity.Vehiculo;
+import pe.edu.taller.exception.ApiException;
+import pe.edu.taller.repository.ClienteRepository;
+import pe.edu.taller.repository.VehiculoRepository;
 
 @Service
 public class VehiculoService {
 
-    // TODO: inyectar el repositorio por el constructor
+    private final VehiculoRepository vehiculoRepository;
+    private final ClienteRepository clienteRepository;
+
+    public VehiculoService(VehiculoRepository vehiculoRepository, ClienteRepository clienteRepository) {
+        this.vehiculoRepository = vehiculoRepository;
+        this.clienteRepository = clienteRepository;
+    }
 
     public Page<VehiculoResponse> listar(String placa, Pageable pageable) {
         // TODO: filtrar por placa
@@ -37,8 +47,16 @@ public class VehiculoService {
         throw new UnsupportedOperationException("Falta implementar eliminar");
     }
 
-    public List<VehiculoResponse> listarPorCliente(Long clienteId) {
-        // TODO: 404 si el cliente no existe
-        throw new UnsupportedOperationException("Falta implementar listarPorCliente");
+    @Transactional(readOnly = true)
+    public Page<VehiculoResponse> listarPorCliente(Long clienteId, Pageable pageable) {
+        if (!clienteRepository.existsById(clienteId)) {
+            throw ApiException.noEncontrado("No existe el cliente con id " + clienteId);
+        }
+        return vehiculoRepository.findByClienteId(clienteId, pageable).map(this::aResponse);
+    }
+
+    private VehiculoResponse aResponse(Vehiculo v) {
+        return new VehiculoResponse(v.getId(), v.getCliente().getId(), v.getCliente().getNombres(),
+                v.getPlaca(), v.getMarca(), v.getModelo(), v.getAnio(), v.getColor(), v.getCombustible());
     }
 }
