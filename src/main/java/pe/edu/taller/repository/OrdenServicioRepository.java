@@ -11,4 +11,6 @@ public interface OrdenServicioRepository extends JpaRepository<OrdenServicio, Lo
     // El grafo trae el vehículo en la misma consulta (el resumen muestra la placa).
     @EntityGraph(attributePaths = "vehiculo")
     Page<OrdenServicio> findByVehiculoClienteId(Long clienteId, Pageable pageable);
+
+    boolean existsByVehiculoId(Long vehiculoId);
 }
