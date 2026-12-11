@@ -3,6 +3,7 @@ package pe.edu.taller.controller;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -28,12 +29,12 @@ public class RepuestoController {
         this.repuestoService = repuestoService;
     }
 
-    // GET ?buscar=&categoria=&stockBajo=false&page=0&size=10 -> 200
+    // GET ?buscar=&categoria=&stockBajo=false&page=0&size=10 -> 200 (solo activos) | 400 si sort no existe
     @GetMapping
     public Page<RepuestoResponse> listar(@RequestParam(required = false) String buscar,
                                          @RequestParam(required = false) String categoria,
                                          @RequestParam(defaultValue = "false") boolean stockBajo,
-                                         Pageable pageable) {
+                                         @PageableDefault(sort = {"nombre", "id"}) Pageable pageable) {
         return repuestoService.listar(buscar, categoria, stockBajo, pageable);
     }
 
