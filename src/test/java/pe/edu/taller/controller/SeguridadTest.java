@@ -23,11 +23,12 @@ import pe.edu.taller.service.OrdenService;
 import pe.edu.taller.service.RepuestoService;
 import pe.edu.taller.service.ServicioService;
 import pe.edu.taller.service.UsuarioDetailsService;
+import pe.edu.taller.service.UsuarioService;
 import pe.edu.taller.service.VehiculoService;
 
 /** Qué rol entra a qué endpoint, con la configuración real de seguridad. */
 @WebMvcTest({ClienteController.class, VehiculoController.class, ServicioController.class,
-        RepuestoController.class})
+        RepuestoController.class, UsuarioController.class})
 @Import({SecurityConfig.class, ErrorSeguridad.class})
 class SeguridadTest {
 
@@ -52,6 +53,8 @@ class SeguridadTest {
     ServicioService servicioService;
     @MockBean
     RepuestoService repuestoService;
+    @MockBean
+    UsuarioService usuarioService;
 
     @Test
     void sinTokenDevuelve401ConFormatoDeError() throws Exception {
@@ -97,5 +100,19 @@ class SeguridadTest {
     void administradorEscribeElCatalogo() throws Exception {
         mvc.perform(post("/api/servicios").contentType(MediaType.APPLICATION_JSON).content(SERVICIO))
                 .andExpect(status().isCreated());
+    }
+
+    @Test
+    @WithMockUser(roles = {"RECEPCIONISTA"})
+    void soloElAdministradorEntraAUsuarios() throws Exception {
+        mvc.perform(get("/api/usuarios")).andExpect(status().isForbidden());
+        mvc.perform(post("/api/usuarios").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @WithMockUser(roles = "MECANICO")
+    void mecanicoTampocoEntraAUsuarios() throws Exception {
+        mvc.perform(get("/api/usuarios")).andExpect(status().isForbidden());
     }
 }

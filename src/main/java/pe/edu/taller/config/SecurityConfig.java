@@ -40,6 +40,7 @@ public class SecurityConfig {
                         // Catálogos: leer cualquier usuario con sesión; crear, editar y desactivar solo el Administrador.
                         .requestMatchers(HttpMethod.GET, "/api/servicios/**", "/api/repuestos/**").authenticated()
                         .requestMatchers("/api/servicios/**", "/api/repuestos/**").hasRole(ADMIN)
+                        .requestMatchers("/api/usuarios/**").hasRole(ADMIN)
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(o -> o
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(leerRoles()))
