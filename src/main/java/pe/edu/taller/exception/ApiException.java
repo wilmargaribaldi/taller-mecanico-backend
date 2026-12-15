@@ -15,6 +15,10 @@ public class ApiException extends RuntimeException {
         return new ApiException(HttpStatus.NOT_FOUND, mensaje);
     }
 
+    public static ApiException noAutorizado(String mensaje) {
+        return new ApiException(HttpStatus.UNAUTHORIZED, mensaje);
+    }
+
     public static ApiException conflicto(String mensaje) {
         return new ApiException(HttpStatus.CONFLICT, mensaje);
     }

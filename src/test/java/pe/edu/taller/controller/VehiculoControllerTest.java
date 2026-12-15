@@ -25,6 +25,7 @@ import pe.edu.taller.exception.ApiException;
 import pe.edu.taller.service.VehiculoService;
 
 @WebMvcTest(VehiculoController.class)
+@ComoAdministrador
 class VehiculoControllerTest {
 
     private static final String VALIDO = """

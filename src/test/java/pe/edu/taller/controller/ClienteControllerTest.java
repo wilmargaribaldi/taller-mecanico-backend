@@ -32,6 +32,7 @@ import pe.edu.taller.service.OrdenService;
 import pe.edu.taller.service.VehiculoService;
 
 @WebMvcTest(ClienteController.class)
+@ComoAdministrador
 class ClienteControllerTest {
 
     private static final String VALIDO = """
