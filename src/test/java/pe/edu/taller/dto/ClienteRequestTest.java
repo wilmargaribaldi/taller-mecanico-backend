@@ -13,7 +13,7 @@ class ClienteRequestTest {
     private final Validator validator = Validation.buildDefaultValidatorFactory().getValidator();
 
     private boolean esValido(String tipo, String documento, String nombres, String correo) {
-        return validator.validate(new ClienteRequest(tipo, documento, nombres, null, correo, null)).isEmpty();
+        return validator.validate(new ClienteRequest(tipo, documento, nombres, "987654321", correo, null)).isEmpty();
     }
 
     @Test
@@ -41,5 +41,13 @@ class ClienteRequestTest {
     void sinNombresODocumentoEsInvalido() {
         assertThat(esValido("DNI", "12345678", " ", null)).isFalse();
         assertThat(esValido("DNI", null, "Ana", null)).isFalse();
+    }
+
+    @Test
+    void sinTelefonoEsInvalido() {
+        for (String telefono : new String[] {null, "", "  "}) {
+            ClienteRequest r = new ClienteRequest("DNI", "12345678", "Ana", telefono, null, null);
+            assertThat(validator.validate(r)).hasSize(1);
+        }
     }
 }
