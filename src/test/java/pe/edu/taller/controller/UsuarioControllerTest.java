@@ -20,6 +20,7 @@ import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
+import pe.edu.taller.dto.MecanicoResponse;
 import pe.edu.taller.dto.UsuarioResponse;
 import pe.edu.taller.exception.ApiException;
 import pe.edu.taller.service.UsuarioService;
@@ -50,6 +51,17 @@ class UsuarioControllerTest {
                 .andExpect(jsonPath("$.content[0].correo").value("ana@taller.com"))
                 .andExpect(jsonPath("$.content[0].password").doesNotExist())
                 .andExpect(jsonPath("$.content[0].passwordHash").doesNotExist());
+    }
+
+    @Test
+    void mecanicosDevuelve200ConIdYNombre() throws Exception {
+        when(usuarioService.listarMecanicos()).thenReturn(List.of(new MecanicoResponse(5L, "Ana")));
+
+        mvc.perform(get("/api/usuarios/mecanicos"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(5))
+                .andExpect(jsonPath("$[0].nombre").value("Ana"))
+                .andExpect(jsonPath("$[0].correo").doesNotExist());
     }
 
     @Test

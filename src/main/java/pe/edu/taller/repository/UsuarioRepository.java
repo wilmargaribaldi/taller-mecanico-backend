@@ -1,5 +1,6 @@
 package pe.edu.taller.repository;
 
+import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -12,6 +13,8 @@ public interface UsuarioRepository extends JpaRepository<Usuario, Long> {
     Optional<Usuario> findByCorreo(String correo);
 
     boolean existsByCorreo(String correo);
+
+    List<Usuario> findByActivoTrueAndRolNombreOrderByNombre(String rol);
 
     boolean existsByCorreoAndIdNot(String correo, Long id);
 

@@ -19,6 +19,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import pe.edu.taller.dto.MecanicoResponse;
 import pe.edu.taller.dto.UsuarioEdicion;
 import pe.edu.taller.dto.UsuarioRequest;
 import pe.edu.taller.dto.UsuarioResponse;
@@ -144,6 +145,16 @@ class UsuarioServiceTest {
 
         esperarEstado(() -> service.desactivar(1L, "Admin@Taller.com"), HttpStatus.CONFLICT);
         verify(repository, never()).save(any());
+    }
+
+    @Test
+    void listarMecanicosPideSoloActivosConRolMecanicoYDevuelveIdYNombre() {
+        Usuario u = usuario("ana@taller.com");
+        org.springframework.test.util.ReflectionTestUtils.setField(u, "id", 5L);
+        u.setNombre("Ana");
+        when(repository.findByActivoTrueAndRolNombreOrderByNombre("MECANICO")).thenReturn(java.util.List.of(u));
+
+        assertThat(service.listarMecanicos()).containsExactly(new MecanicoResponse(5L, "Ana"));
     }
 
     @Test

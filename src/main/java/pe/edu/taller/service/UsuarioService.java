@@ -1,11 +1,13 @@
 package pe.edu.taller.service;
 
+import java.util.List;
 import java.util.Locale;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import pe.edu.taller.dto.MecanicoResponse;
 import pe.edu.taller.dto.UsuarioEdicion;
 import pe.edu.taller.dto.UsuarioRequest;
 import pe.edu.taller.dto.UsuarioResponse;
@@ -33,6 +35,12 @@ public class UsuarioService {
     public Page<UsuarioResponse> listar(String buscar, String rol, Pageable pageable) {
         return usuarioRepository.buscar(minusculas(buscar), rol == null ? "" : rol.trim().toUpperCase(Locale.ROOT), pageable)
                 .map(this::aResponse);
+    }
+
+    @Transactional(readOnly = true)
+    public List<MecanicoResponse> listarMecanicos() {
+        return usuarioRepository.findByActivoTrueAndRolNombreOrderByNombre("MECANICO").stream()
+                .map(u -> new MecanicoResponse(u.getId(), u.getNombre())).toList();
     }
 
     @Transactional(readOnly = true)

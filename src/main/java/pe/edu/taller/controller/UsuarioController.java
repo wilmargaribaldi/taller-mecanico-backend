@@ -1,6 +1,7 @@
 package pe.edu.taller.controller;
 
 import jakarta.validation.Valid;
+import java.util.List;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
@@ -16,12 +17,13 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import pe.edu.taller.dto.MecanicoResponse;
 import pe.edu.taller.dto.UsuarioEdicion;
 import pe.edu.taller.dto.UsuarioRequest;
 import pe.edu.taller.dto.UsuarioResponse;
 import pe.edu.taller.service.UsuarioService;
 
-// Solo Administrador (ver SecurityConfig).
+// Solo Administrador, salvo /mecanicos (ver SecurityConfig).
 @RestController
 @RequestMapping("/api/usuarios")
 public class UsuarioController {
@@ -38,6 +40,12 @@ public class UsuarioController {
                                         @RequestParam(required = false) String rol,
                                         @PageableDefault(sort = {"nombre", "id"}) Pageable pageable) {
         return usuarioService.listar(buscar, rol, pageable);
+    }
+
+    // GET /mecanicos -> 200 (solo activos con rol MECANICO; también lo usa la Recepcionista, ver SecurityConfig)
+    @GetMapping("/mecanicos")
+    public List<MecanicoResponse> mecanicos() {
+        return usuarioService.listarMecanicos();
     }
 
     // GET /{id} -> 200 | 404

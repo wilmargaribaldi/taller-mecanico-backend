@@ -114,5 +114,13 @@ class SeguridadTest {
     @WithMockUser(roles = "MECANICO")
     void mecanicoTampocoEntraAUsuarios() throws Exception {
         mvc.perform(get("/api/usuarios")).andExpect(status().isForbidden());
+        mvc.perform(get("/api/usuarios/mecanicos")).andExpect(status().isForbidden());
+    }
+
+    @Test
+    @WithMockUser(roles = "RECEPCIONISTA")
+    void recepcionistaLeeLosMecanicosPeroNoElResto() throws Exception {
+        mvc.perform(get("/api/usuarios/mecanicos")).andExpect(status().isOk());
+        mvc.perform(get("/api/usuarios/1")).andExpect(status().isForbidden());
     }
 }
