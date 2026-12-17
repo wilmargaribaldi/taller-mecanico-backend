@@ -12,11 +12,11 @@ public interface RepuestoRepository extends JpaRepository<Repuesto, Long> {
 
     boolean existsByCodigoAndIdNot(String codigo, Long id);
 
-    // Solo activos. Texto vacío = sin ese filtro. Stock bajo: igual o menor al mínimo (HU-13, RF de alerta).
+    // Solo activos. Texto vacío = sin ese filtro. Stock bajo: menor al mínimo (cuadernillo de endpoints).
     @Query("SELECT r FROM Repuesto r WHERE r.activo = true"
             + " AND (:buscar = '' OR LOWER(r.nombre) LIKE CONCAT('%', :buscar, '%')"
             + "      OR LOWER(r.codigo) LIKE CONCAT('%', :buscar, '%'))"
             + " AND (:categoria = '' OR LOWER(r.categoria) = :categoria)"
-            + " AND (:stockBajo = false OR r.stock <= r.stockMinimo)")
+            + " AND (:stockBajo = false OR r.stock < r.stockMinimo)")
     Page<Repuesto> buscar(String buscar, String categoria, boolean stockBajo, Pageable pageable);
 }

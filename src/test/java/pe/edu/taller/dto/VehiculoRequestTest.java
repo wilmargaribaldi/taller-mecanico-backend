@@ -24,8 +24,8 @@ class VehiculoRequestTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {" ", "ABCDEFGHIJK"})
-    void placaVaciaOMuyLargaEsInvalida(String placa) {
+    @ValueSource(strings = {" ", "ABCDEFGHIJK", "!!!", "ABC_123", "ABC 123", "A-B-C-1", "AB"})
+    void placaVaciaMuyLargaOSinFormatoEsInvalida(String placa) {
         assertThat(esValido(placa, 2020)).isFalse();
     }
 

@@ -32,10 +32,11 @@ import pe.edu.taller.service.OrdenService;
 import pe.edu.taller.service.VehiculoService;
 
 @WebMvcTest(ClienteController.class)
+@ComoAdministrador
 class ClienteControllerTest {
 
     private static final String VALIDO = """
-            {"tipoDocumento":"DNI","numeroDocumento":"12345678","nombres":"Ana"}""";
+            {"tipoDocumento":"DNI","numeroDocumento":"12345678","nombres":"Ana","telefono":"987654321"}""";
 
     @Autowired
     MockMvc mvc;
@@ -109,7 +110,7 @@ class ClienteControllerTest {
     @Test
     void postConDniInvalidoDevuelve400ConCuerpoUniforme() throws Exception {
         String dniCorto = """
-                {"tipoDocumento":"DNI","numeroDocumento":"1234","nombres":"Ana"}""";
+                {"tipoDocumento":"DNI","numeroDocumento":"1234","nombres":"Ana","telefono":"987654321"}""";
 
         mvc.perform(post("/api/clientes").contentType(MediaType.APPLICATION_JSON).content(dniCorto))
                 .andExpect(status().isBadRequest())

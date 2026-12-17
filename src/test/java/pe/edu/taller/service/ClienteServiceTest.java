@@ -58,10 +58,10 @@ class ClienteServiceTest {
         when(repository.save(any(Cliente.class))).thenAnswer(i -> i.getArgument(0));
 
         ClienteResponse r = service.crear(
-                new ClienteRequest(" dni ", "12345678", "Ana", "", "  ", "  Av. Lima 1 "));
+                new ClienteRequest(" dni ", "12345678", "Ana", " 987654321 ", "  ", "  Av. Lima 1 "));
 
         assertThat(r.tipoDocumento()).isEqualTo("DNI");
-        assertThat(r.telefono()).isNull();
+        assertThat(r.telefono()).isEqualTo("987654321");
         assertThat(r.correo()).isNull();
         assertThat(r.direccion()).isEqualTo("Av. Lima 1");
     }

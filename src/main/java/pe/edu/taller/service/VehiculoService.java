@@ -80,7 +80,7 @@ public class VehiculoService {
                 .orElseThrow(() -> ApiException.noEncontrado("No existe el vehículo con id " + id));
     }
 
-    // Sin formato fijo (autos ABC-123, motos 1234-AB): solo mayúsculas y sin espacios.
+    // El formato lo valida VehiculoRequest; aquí solo mayúsculas y sin espacios.
     static String normalizarPlaca(String placa) {
         return placa.replaceAll("\\s", "").toUpperCase(Locale.ROOT);
     }

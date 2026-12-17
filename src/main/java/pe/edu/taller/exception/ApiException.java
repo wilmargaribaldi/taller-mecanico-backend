@@ -11,8 +11,16 @@ public class ApiException extends RuntimeException {
         this.status = status;
     }
 
+    public static ApiException invalido(String mensaje) {
+        return new ApiException(HttpStatus.BAD_REQUEST, mensaje);
+    }
+
     public static ApiException noEncontrado(String mensaje) {
         return new ApiException(HttpStatus.NOT_FOUND, mensaje);
+    }
+
+    public static ApiException noAutorizado(String mensaje) {
+        return new ApiException(HttpStatus.UNAUTHORIZED, mensaje);
     }
 
     public static ApiException conflicto(String mensaje) {

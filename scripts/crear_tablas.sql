@@ -57,7 +57,7 @@ CREATE TABLE cliente (
     tipo_documento   VARCHAR(10) NOT NULL,
     numero_documento VARCHAR(15) NOT NULL,
     nombres          VARCHAR(120) NOT NULL,
-    telefono         VARCHAR(15) NULL,
+    telefono         VARCHAR(15) NOT NULL,
     correo           VARCHAR(120) NULL,
     direccion        VARCHAR(200) NULL,
     creado_en        TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
