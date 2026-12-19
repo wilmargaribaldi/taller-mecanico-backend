@@ -1,0 +1,490 @@
+PRUEBA DE ENDPOINTS (Postman) - Sistema para Taller Mecánico
+=============================================================
+29 endpoints implementados hasta el Sprint 1.
+
+Base URL:   http://localhost:8080
+Token:      todos los endpoints, salvo el login, llevan  Authorization: Bearer {{token}}
+            (en Postman: pestaña Authorization > Bearer Token > {{token}}).
+            El login guarda el token en la variable global "token" con el script Post-response:
+                pm.globals.set("token", pm.response.json().token);
+Body:       en los POST y PUT usar Body > raw > JSON.
+Listados:   page (desde 0) y size (máximo 100) son opcionales; por defecto page=0 y size=10.
+            Las páginas salen como { content: [...], page: { size, number, totalElements, totalPages } }.
+Errores:    siempre con formato { "status": 400, "mensaje": "...", "detalles": [...] }.
+            401 sin sesión o token vencido | 403 sin permiso | 404 no existe | 409 conflicto.
+
+Usuarios de desarrollo (scripts/datos_iniciales.sql)
+    admin@taller.pe       Admin123!      ADMINISTRADOR   (rolId 1)
+    recepcion@taller.pe   Recep123!      RECEPCIONISTA   (rolId 2)
+    mecanico@taller.pe    Mecanico123!   MECANICO        (rolId 3)
+
+Quién entra a qué
+    Auth                      login público; me: cualquier rol con sesión
+    Clientes y vehículos      Administrador, Recepcionista
+    Servicios y repuestos     leer: cualquier rol con sesión | crear, editar, desactivar: Administrador
+    Usuarios                  Administrador (solo GET /mecanicos también para Recepcionista)
+
+Índice
+    AUTH         1 login | 2 me
+    CLIENTES     3 listar | 4 ver | 5 crear | 6 editar | 7 eliminar | 8 vehículos del cliente | 9 órdenes del cliente
+    VEHÍCULOS    10 listar | 11 ver | 12 crear | 13 editar | 14 eliminar
+    SERVICIOS    15 listar | 16 crear | 17 editar | 18 desactivar
+    REPUESTOS    19 listar | 20 ver | 21 crear | 22 editar | 23 desactivar
+    USUARIOS     24 listar | 25 mecánicos | 26 ver | 27 crear | 28 editar | 29 desactivar
+
+Orden sugerido para probar de corrido: 1, 5 (guardar el id), 12, 16, 21, 27, y luego los demás.
+
+
+=============================================================
+AUTH
+=============================================================
+
+-------------------------------------------------------------
+1. Iniciar sesión                                  (público)
+-------------------------------------------------------------
+POST  http://localhost:8080/api/auth/login
+
+Body:
+{
+  "correo": "admin@taller.pe",
+  "password": "Admin123!"
+}
+
+Respuesta 200: { "token": "...", "nombre": "...", "rol": "..." }
+Errores: 400 campos vacíos | 401 credenciales incorrectas o usuario inactivo
+
+
+-------------------------------------------------------------
+2. Usuario actual                                  (cualquier rol con sesión)
+-------------------------------------------------------------
+GET   http://localhost:8080/api/auth/me
+
+Body: ninguno
+
+Respuesta 200: { "id": 1, "nombre": "...", "correo": "...", "rol": "..." }
+Errores: 401 sin token o token vencido
+
+
+=============================================================
+CLIENTES                                           (Administrador, Recepcionista)
+=============================================================
+
+-------------------------------------------------------------
+3. Listar clientes
+-------------------------------------------------------------
+GET   http://localhost:8080/api/clientes?buscar=juan&page=0&size=10
+
+Body: ninguno
+Parámetros (todos opcionales):
+    buscar   texto en nombres o en número de documento
+
+Respuesta 200: página de clientes
+Errores: 401 sin sesión | 403 Mecánico
+
+
+-------------------------------------------------------------
+4. Ver cliente
+-------------------------------------------------------------
+GET   http://localhost:8080/api/clientes/1
+
+Body: ninguno
+
+Respuesta 200: el cliente
+Errores: 404 no existe
+
+
+-------------------------------------------------------------
+5. Crear cliente
+-------------------------------------------------------------
+POST  http://localhost:8080/api/clientes
+
+Body:
+{
+  "tipoDocumento": "DNI",
+  "numeroDocumento": "12345678",
+  "nombres": "Juan Pérez",
+  "telefono": "987654321",
+  "correo": "juan@correo.com",
+  "direccion": "Av. Siempre Viva 123"
+}
+
+Reglas: tipoDocumento, numeroDocumento, nombres y telefono son obligatorios.
+        DNI con 8 dígitos; documento único; correo con formato válido.
+        correo y direccion son opcionales.
+Respuesta 201: el cliente creado, con su "id"
+Errores: 400 datos inválidos | 409 documento repetido
+
+
+-------------------------------------------------------------
+6. Editar cliente
+-------------------------------------------------------------
+PUT   http://localhost:8080/api/clientes/1
+
+Body:
+{
+  "tipoDocumento": "DNI",
+  "numeroDocumento": "12345678",
+  "nombres": "Juan Pérez Soto",
+  "telefono": "987654321",
+  "correo": "juan@correo.com",
+  "direccion": "Av. Siempre Viva 456"
+}
+
+Reglas: las mismas que al crear (se envían todos los campos).
+Respuesta 200: el cliente actualizado
+Errores: 400 datos inválidos | 404 no existe | 409 documento de otro cliente
+
+
+-------------------------------------------------------------
+7. Eliminar cliente
+-------------------------------------------------------------
+DELETE  http://localhost:8080/api/clientes/1
+
+Body: ninguno
+
+Respuesta 204 (sin contenido)
+Errores: 404 no existe | 409 el cliente tiene vehículos asociados
+
+
+-------------------------------------------------------------
+8. Vehículos de un cliente
+-------------------------------------------------------------
+GET   http://localhost:8080/api/clientes/1/vehiculos?page=0&size=10
+
+Body: ninguno
+
+Respuesta 200: página de vehículos del cliente, ordenados por placa
+Errores: 404 el cliente no existe
+
+
+-------------------------------------------------------------
+9. Historial de órdenes de un cliente
+-------------------------------------------------------------
+GET   http://localhost:8080/api/clientes/1/ordenes?page=0&size=10
+
+Body: ninguno
+
+Respuesta 200: página con código, placa, fecha de ingreso y estado (las más recientes primero).
+               Mientras no existan órdenes, la página sale vacía.
+Errores: 404 el cliente no existe
+
+
+=============================================================
+VEHÍCULOS                                          (Administrador, Recepcionista)
+=============================================================
+
+-------------------------------------------------------------
+10. Listar vehículos
+-------------------------------------------------------------
+GET   http://localhost:8080/api/vehiculos?placa=abc&page=0&size=10
+
+Body: ninguno
+Parámetros (todos opcionales):
+    placa    texto dentro de la placa; ignora mayúsculas y guion ("abc123" encuentra "ABC-123")
+
+Respuesta 200: página de vehículos con el nombre de su cliente
+Errores: 401 sin sesión | 403 Mecánico
+
+
+-------------------------------------------------------------
+11. Ver vehículo
+-------------------------------------------------------------
+GET   http://localhost:8080/api/vehiculos/1
+
+Body: ninguno
+
+Respuesta 200: el vehículo con su cliente
+Errores: 404 no existe
+
+
+-------------------------------------------------------------
+12. Crear vehículo
+-------------------------------------------------------------
+POST  http://localhost:8080/api/vehiculos
+
+Body:
+{
+  "clienteId": 1,
+  "placa": "ABC-123",
+  "marca": "Toyota",
+  "modelo": "Yaris",
+  "anio": 2020,
+  "color": "Rojo",
+  "combustible": "Gasolina"
+}
+
+Reglas: clienteId, placa, marca y modelo son obligatorios.
+        El cliente debe existir: crear antes el cliente del punto 5 y usar su "id".
+        Placa única, con formato tipo ABC-123 o 1234-AB (guion opcional).
+        Año entre 1900 y el año actual.
+        anio, color y combustible son opcionales.
+Respuesta 201: el vehículo creado
+Errores: 400 datos inválidos | 404 el cliente no existe | 409 placa repetida
+
+
+-------------------------------------------------------------
+13. Editar vehículo
+-------------------------------------------------------------
+PUT   http://localhost:8080/api/vehiculos/1
+
+Body:
+{
+  "clienteId": 1,
+  "placa": "ABC-123",
+  "marca": "Toyota",
+  "modelo": "Yaris Cross",
+  "anio": 2021,
+  "color": "Azul",
+  "combustible": "Gasolina"
+}
+
+Reglas: las mismas que al crear (se envían todos los campos).
+Respuesta 200: el vehículo actualizado
+Errores: 400 datos inválidos | 404 el vehículo o el cliente no existen | 409 placa de otro vehículo
+
+
+-------------------------------------------------------------
+14. Eliminar vehículo
+-------------------------------------------------------------
+DELETE  http://localhost:8080/api/vehiculos/1
+
+Body: ninguno
+
+Respuesta 204 (sin contenido)
+Errores: 404 no existe | 409 el vehículo tiene órdenes asociadas
+
+
+=============================================================
+SERVICIOS                      (leer: cualquier rol con sesión | escribir: solo Administrador)
+=============================================================
+
+-------------------------------------------------------------
+15. Listar servicios
+-------------------------------------------------------------
+GET   http://localhost:8080/api/servicios?buscar=aceite
+
+Body: ninguno
+Parámetros (opcional):
+    buscar   texto dentro del nombre
+
+Respuesta 200: lista (sin paginar) de los servicios activos, ordenados por nombre
+Errores: 401 sin sesión
+
+
+-------------------------------------------------------------
+16. Crear servicio                                 (Administrador)
+-------------------------------------------------------------
+POST  http://localhost:8080/api/servicios
+
+Body:
+{
+  "nombre": "Cambio de aceite",
+  "descripcion": "Aceite y filtro",
+  "precioBase": 80.00
+}
+
+Reglas: nombre obligatorio y único (aunque esté en otro con distinta mayúscula).
+        precioBase mayor a 0, con máximo 2 decimales. descripcion es opcional.
+Respuesta 201: el servicio creado, con su "id", activo
+Errores: 400 datos inválidos | 403 no es Administrador | 409 nombre repetido
+
+
+-------------------------------------------------------------
+17. Editar servicio                                (Administrador)
+-------------------------------------------------------------
+PUT   http://localhost:8080/api/servicios/1
+
+Body:
+{
+  "nombre": "Cambio de aceite y filtro",
+  "descripcion": "Aceite sintético y filtro",
+  "precioBase": 95.00
+}
+
+Reglas: las mismas que al crear (se envían todos los campos).
+Respuesta 200: el servicio actualizado
+Errores: 400 datos inválidos | 403 no es Administrador | 404 no existe | 409 nombre de otro servicio
+
+
+-------------------------------------------------------------
+18. Desactivar servicio                            (Administrador)
+-------------------------------------------------------------
+DELETE  http://localhost:8080/api/servicios/1
+
+Body: ninguno
+
+No se borra: queda inactivo y deja de salir en el listado (punto 15).
+Respuesta 204 (sin contenido)
+Errores: 403 no es Administrador | 404 no existe
+
+
+=============================================================
+REPUESTOS                      (leer: cualquier rol con sesión | escribir: solo Administrador)
+=============================================================
+
+-------------------------------------------------------------
+19. Listar repuestos
+-------------------------------------------------------------
+GET   http://localhost:8080/api/repuestos?buscar=filtro&categoria=motor&stockBajo=true&page=0&size=10
+
+Body: ninguno
+Parámetros (todos opcionales):
+    buscar      texto en nombre o código
+    categoria   categoría exacta (sin distinguir mayúsculas)
+    stockBajo   true = solo los de stock menor al mínimo (por defecto false)
+
+Respuesta 200: página de repuestos activos
+Errores: 401 sin sesión
+
+
+-------------------------------------------------------------
+20. Ver repuesto
+-------------------------------------------------------------
+GET   http://localhost:8080/api/repuestos/1
+
+Body: ninguno
+
+Respuesta 200: el repuesto
+Errores: 404 no existe
+
+
+-------------------------------------------------------------
+21. Crear repuesto                                 (Administrador)
+-------------------------------------------------------------
+POST  http://localhost:8080/api/repuestos
+
+Body:
+{
+  "codigo": "FLT-01",
+  "nombre": "Filtro de aceite",
+  "categoria": "Motor",
+  "stock": 10,
+  "stockMinimo": 3,
+  "precioVenta": 25.50
+}
+
+Reglas: codigo, nombre, stock, stockMinimo y precioVenta son obligatorios.
+        Código único (se guarda en mayúsculas). stock y stockMinimo mayores o iguales a 0.
+        precioVenta mayor a 0, con máximo 2 decimales. categoria es opcional.
+Respuesta 201: el repuesto creado, con su "id", activo
+Errores: 400 datos inválidos | 403 no es Administrador | 409 código repetido
+
+
+-------------------------------------------------------------
+22. Editar repuesto                                (Administrador)
+-------------------------------------------------------------
+PUT   http://localhost:8080/api/repuestos/1
+
+Body:
+{
+  "codigo": "FLT-01",
+  "nombre": "Filtro de aceite",
+  "categoria": "Motor",
+  "stock": 2,
+  "stockMinimo": 3,
+  "precioVenta": 28.00
+}
+
+Reglas: las mismas que al crear (se envían todos los campos).
+Respuesta 200: el repuesto actualizado
+Errores: 400 datos inválidos | 403 no es Administrador | 404 no existe | 409 código de otro repuesto
+
+
+-------------------------------------------------------------
+23. Desactivar repuesto                            (Administrador)
+-------------------------------------------------------------
+DELETE  http://localhost:8080/api/repuestos/1
+
+Body: ninguno
+
+No se borra: queda inactivo y deja de salir en el listado (punto 19).
+Respuesta 204 (sin contenido)
+Errores: 403 no es Administrador | 404 no existe
+
+
+=============================================================
+USUARIOS                                           (Administrador)
+=============================================================
+
+-------------------------------------------------------------
+24. Listar usuarios
+-------------------------------------------------------------
+GET   http://localhost:8080/api/usuarios?buscar=ana&rol=MECANICO&page=0&size=10
+
+Body: ninguno
+Parámetros (todos opcionales):
+    buscar   texto en nombre o correo
+    rol      ADMINISTRADOR, RECEPCIONISTA o MECANICO
+
+Respuesta 200: página de usuarios, activos e inactivos, sin contraseña
+Errores: 401 sin sesión | 403 no es Administrador
+
+
+-------------------------------------------------------------
+25. Listar mecánicos                               (Administrador, Recepcionista)
+-------------------------------------------------------------
+GET   http://localhost:8080/api/usuarios/mecanicos
+
+Body: ninguno
+
+Respuesta 200: lista [ { "id": 3, "nombre": "Mecánico" } ] solo de mecánicos activos, por nombre
+Errores: 401 sin sesión | 403 Mecánico
+
+
+-------------------------------------------------------------
+26. Ver usuario
+-------------------------------------------------------------
+GET   http://localhost:8080/api/usuarios/1
+
+Body: ninguno
+
+Respuesta 200: el usuario, sin contraseña
+Errores: 404 no existe
+
+
+-------------------------------------------------------------
+27. Crear usuario
+-------------------------------------------------------------
+POST  http://localhost:8080/api/usuarios
+
+Body:
+{
+  "nombre": "Ana Torres",
+  "correo": "ana@taller.pe",
+  "password": "Secreto123",
+  "rolId": 3
+}
+
+Reglas: todos obligatorios. Correo con formato válido y único (se guarda en minúsculas).
+        Contraseña de 8 a 72 caracteres (se guarda con BCrypt). rolId: 1 Administrador, 2 Recepcionista, 3 Mecánico.
+Respuesta 201: el usuario creado, activo y sin contraseña
+Errores: 400 datos inválidos o rol que no existe | 409 correo repetido
+
+
+-------------------------------------------------------------
+28. Editar usuario
+-------------------------------------------------------------
+PUT   http://localhost:8080/api/usuarios/4
+
+Body:
+{
+  "nombre": "Ana Torres Díaz",
+  "correo": "ana@taller.pe",
+  "rolId": 2
+}
+
+Reglas: no cambia la contraseña. Mismas reglas de nombre, correo y rolId que al crear.
+Respuesta 200: el usuario actualizado
+Errores: 400 datos inválidos o rol que no existe | 404 no existe | 409 correo de otro usuario
+
+
+-------------------------------------------------------------
+29. Desactivar usuario
+-------------------------------------------------------------
+DELETE  http://localhost:8080/api/usuarios/4
+
+Body: ninguno
+
+No se borra: queda inactivo y ya no puede iniciar sesión.
+Respuesta 204 (sin contenido)
+Errores: 404 no existe | 409 intentar desactivar al propio usuario con el que se inició sesión
