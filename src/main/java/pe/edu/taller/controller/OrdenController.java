@@ -9,6 +9,7 @@ import org.springframework.data.web.PageableDefault;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -26,6 +27,7 @@ import pe.edu.taller.dto.OrdenEdicion;
 import pe.edu.taller.dto.OrdenListadoResponse;
 import pe.edu.taller.dto.OrdenRequest;
 import pe.edu.taller.dto.OrdenResponse;
+import pe.edu.taller.dto.RepuestoAgregadoResponse;
 import pe.edu.taller.service.OrdenService;
 
 @RestController
@@ -81,6 +83,22 @@ public class OrdenController {
     public OrdenResponse diagnosticar(@PathVariable Long id, @Valid @RequestBody DiagnosticoRequest request,
             Authentication autenticacion) {
         return ordenService.diagnosticar(id, request, autenticacion.getName());
+    }
+
+    // POST /{id}/repuestos -> 201 | 400 | 403 | 404 | 409 sin stock u orden LISTA o cerrada
+    @PostMapping("/{id}/repuestos")
+    @ResponseStatus(HttpStatus.CREATED)
+    public RepuestoAgregadoResponse agregarRepuesto(@PathVariable Long id,
+            @Valid @RequestBody OrdenRequest.Repuesto request, Authentication autenticacion) {
+        return ordenService.agregarRepuesto(id, request, autenticacion.getName());
+    }
+
+    // DELETE /{id}/repuestos/{detalleId} -> 204 | 403 | 404 | 409 orden cerrada
+    @DeleteMapping("/{id}/repuestos/{detalleId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void quitarRepuesto(@PathVariable Long id, @PathVariable Long detalleId,
+            Authentication autenticacion) {
+        ordenService.quitarRepuesto(id, detalleId, autenticacion.getName());
     }
 
     // GET /{id}/historial?page=0&size=50 -> 200 | 403 | 404 (en orden cronológico)

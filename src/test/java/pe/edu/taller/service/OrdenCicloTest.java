@@ -4,6 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
@@ -23,16 +26,21 @@ import org.springframework.test.util.ReflectionTestUtils;
 import pe.edu.taller.dto.DiagnosticoRequest;
 import pe.edu.taller.dto.EstadoRequest;
 import pe.edu.taller.dto.OrdenEdicion;
+import pe.edu.taller.dto.OrdenRequest;
 import pe.edu.taller.dto.OrdenResponse;
+import pe.edu.taller.dto.RepuestoAgregadoResponse;
 import pe.edu.taller.entity.Cliente;
 import pe.edu.taller.entity.Cotizacion;
+import pe.edu.taller.entity.DetalleRepuesto;
 import pe.edu.taller.entity.OrdenServicio;
+import pe.edu.taller.entity.Repuesto;
 import pe.edu.taller.entity.Rol;
 import pe.edu.taller.entity.Usuario;
 import pe.edu.taller.entity.Vehiculo;
 import pe.edu.taller.exception.ApiException;
 import pe.edu.taller.repository.CotizacionRepository;
 import pe.edu.taller.repository.OrdenServicioRepository;
+import pe.edu.taller.repository.RepuestoRepository;
 import pe.edu.taller.repository.UsuarioRepository;
 
 // Qué se le puede hacer a una orden ya creada. La orden 12 está asignada al mecánico 3.
@@ -49,6 +57,9 @@ class OrdenCicloTest {
 
     @Mock
     CotizacionRepository cotizacionRepository;
+
+    @Mock
+    RepuestoRepository repuestoRepository;
 
     @InjectMocks
     OrdenService service;
@@ -291,6 +302,109 @@ class OrdenCicloTest {
 
         esperaError(HttpStatus.CONFLICT, () -> service.editar(12L, edicion(3L, INGRESO)));
         assertThat(orden.getFallaReportada()).isNull();
+    }
+
+    // ---- Repuestos de la orden ----
+
+    // Repuesto 5, de 20.00 la unidad.
+    private static Repuesto repuesto() {
+        Repuesto r = new Repuesto();
+        r.setNombre("Filtro");
+        r.setPrecioVenta(new BigDecimal("20.00"));
+        ReflectionTestUtils.setField(r, "id", 5L);
+        return r;
+    }
+
+    // Una orden de 100.00 con el detalle 7: 2 unidades a 15.00.
+    private OrdenServicio ordenConRepuesto(String estado) {
+        OrdenServicio orden = orden(estado, "100.00");
+        DetalleRepuesto detalle = new DetalleRepuesto(orden, repuesto(), 2, new BigDecimal("15.00"));
+        ReflectionTestUtils.setField(detalle, "id", 7L);
+        orden.getRepuestos().add(detalle);
+        return orden;
+    }
+
+    private RepuestoAgregadoResponse agregarTres() {
+        return service.agregarRepuesto(12L, new OrdenRequest.Repuesto(5L, 3), CORREO);
+    }
+
+    @Test
+    void agregarDescuentaStockYSumaAlTotal() {
+        entra(3L, "MECANICO");
+        OrdenServicio orden = orden("REPARACION", "100.00");
+        when(repuestoRepository.findById(5L)).thenReturn(Optional.of(repuesto()));
+        when(repuestoRepository.descontarStock(5L, 3)).thenReturn(1);
+
+        RepuestoAgregadoResponse r = agregarTres();
+
+        assertThat(r.total()).isEqualByComparingTo("160.00");
+        assertThat(r.detalle().precioUnitario()).isEqualByComparingTo("20.00");
+        assertThat(orden.getRepuestos()).hasSize(1);
+    }
+
+    @Test
+    void sinStockNoSeAgrega() {
+        entra(1L, "ADMINISTRADOR");
+        OrdenServicio orden = orden("REPARACION", "100.00");
+        when(repuestoRepository.findById(5L)).thenReturn(Optional.of(repuesto()));
+        when(repuestoRepository.descontarStock(5L, 3)).thenReturn(0);
+
+        esperaError(HttpStatus.CONFLICT, this::agregarTres);
+        assertThat(orden.getTotal()).isEqualByComparingTo("100.00");
+        assertThat(orden.getRepuestos()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"LISTO", "ENTREGADO", "CANCELADO"})
+    void noSeAgregaEnListaNiCerrada(String estado) {
+        entra(1L, "ADMINISTRADOR");
+        orden(estado, "100.00");
+
+        esperaError(HttpStatus.CONFLICT, this::agregarTres);
+        verifyNoInteractions(repuestoRepository);
+    }
+
+    @Test
+    void otroMecanicoNoTocaLosRepuestos() {
+        entra(4L, "MECANICO");
+        ordenConRepuesto("REPARACION");
+
+        esperaError(HttpStatus.FORBIDDEN, this::agregarTres);
+        esperaError(HttpStatus.FORBIDDEN, () -> service.quitarRepuesto(12L, 7L, CORREO));
+        verifyNoInteractions(repuestoRepository);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"REPARACION", "LISTO"})
+    void quitarDevuelveStockYRestaDelTotal(String estado) {
+        entra(1L, "ADMINISTRADOR");
+        OrdenServicio orden = ordenConRepuesto(estado);
+
+        service.quitarRepuesto(12L, 7L, CORREO);
+
+        assertThat(orden.getTotal()).isEqualByComparingTo("70.00");
+        assertThat(orden.getRepuestos()).isEmpty();
+        verify(repuestoRepository).devolverStock(5L, 2);
+    }
+
+    @Test
+    void elDetalleDebeSerDeEsaOrden() {
+        entra(1L, "ADMINISTRADOR");
+        ordenConRepuesto("REPARACION");
+
+        esperaError(HttpStatus.NOT_FOUND, () -> service.quitarRepuesto(12L, 8L, CORREO));
+        verify(repuestoRepository, never()).devolverStock(5L, 2);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"ENTREGADO", "CANCELADO"})
+    void ordenCerradaNoDevuelveRepuestos(String estado) {
+        entra(1L, "ADMINISTRADOR");
+        OrdenServicio orden = ordenConRepuesto(estado);
+
+        esperaError(HttpStatus.CONFLICT, () -> service.quitarRepuesto(12L, 7L, CORREO));
+        assertThat(orden.getRepuestos()).hasSize(1);
+        verifyNoInteractions(repuestoRepository);
     }
 
     @Test

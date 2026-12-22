@@ -23,6 +23,7 @@ import pe.edu.taller.dto.OrdenListadoResponse;
 import pe.edu.taller.dto.OrdenRequest;
 import pe.edu.taller.dto.OrdenResponse;
 import pe.edu.taller.dto.OrdenResumenResponse;
+import pe.edu.taller.dto.RepuestoAgregadoResponse;
 import pe.edu.taller.entity.Cotizacion;
 import pe.edu.taller.entity.DetalleRepuesto;
 import pe.edu.taller.entity.DetalleServicio;
@@ -275,6 +276,42 @@ public class OrdenService {
         return aResponse(orden, ordenRepository.sumaPagos(id));
     }
 
+    @Transactional
+    public RepuestoAgregadoResponse agregarRepuesto(Long id, OrdenRequest.Repuesto request, String correo) {
+        OrdenServicio orden = bloquear(id);
+        exigirAsignada(orden, usuarioActual(correo));
+        exigirAbierta(orden);
+        // En LISTO el control del 10 % ya pasó: agregar ahora lo saltaría.
+        if (orden.getEstado().equals("LISTO")) {
+            throw ApiException.conflicto("No se agregan repuestos a una orden en estado LISTO");
+        }
+        Repuesto repuesto = descontarStock(request.repuestoId(), request.cantidad());
+        DetalleRepuesto detalle = new DetalleRepuesto(orden, repuesto, request.cantidad(), repuesto.getPrecioVenta());
+        orden.getRepuestos().add(detalle);
+        orden.setTotal(orden.getTotal().add(importe(detalle)));
+        // El detalle recibe su id al escribirse en la BD.
+        ordenRepository.flush();
+        return new RepuestoAgregadoResponse(aResponse(detalle), orden.getTotal());
+    }
+
+    @Transactional
+    public void quitarRepuesto(Long id, Long detalleId, String correo) {
+        OrdenServicio orden = bloquear(id);
+        exigirAsignada(orden, usuarioActual(correo));
+        exigirAbierta(orden);
+        DetalleRepuesto detalle = orden.getRepuestos().stream()
+                .filter(d -> d.getId().equals(detalleId))
+                .findFirst()
+                .orElseThrow(() -> ApiException.noEncontrado("La orden no tiene el detalle con id " + detalleId));
+        orden.getRepuestos().remove(detalle);
+        orden.setTotal(orden.getTotal().subtract(importe(detalle)));
+        repuestoRepository.devolverStock(detalle.getRepuesto().getId(), detalle.getCantidad());
+    }
+
+    private static BigDecimal importe(DetalleRepuesto detalle) {
+        return detalle.getPrecioUnitario().multiply(BigDecimal.valueOf(detalle.getCantidad()));
+    }
+
     private Usuario usuarioActual(String correo) {
         return usuarioRepository.findByCorreo(correo)
                 .orElseThrow(() -> ApiException.noAutorizado("Sesión no válida"));
@@ -326,11 +363,12 @@ public class OrdenService {
                         .map(d -> new OrdenResponse.Servicio(d.getId(), d.getServicio().getId(),
                                 d.getServicio().getNombre(), d.getCantidad(), d.getPrecio()))
                         .toList(),
-                o.getRepuestos().stream()
-                        .map(d -> new OrdenResponse.Repuesto(d.getId(), d.getRepuesto().getId(),
-                                d.getRepuesto().getCodigo(), d.getRepuesto().getNombre(), d.getCantidad(),
-                                d.getPrecioUnitario()))
-                        .toList(),
+                o.getRepuestos().stream().map(OrdenService::aResponse).toList(),
                 o.getTotal(), pagado, o.getTotal().subtract(pagado));
+    }
+
+    private static OrdenResponse.Repuesto aResponse(DetalleRepuesto d) {
+        return new OrdenResponse.Repuesto(d.getId(), d.getRepuesto().getId(), d.getRepuesto().getCodigo(),
+                d.getRepuesto().getNombre(), d.getCantidad(), d.getPrecioUnitario());
     }
 }

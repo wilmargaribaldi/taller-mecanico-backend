@@ -618,3 +618,31 @@ Reglas: los cuatro campos son obligatorios. fechaEntregaEst no anterior al ingre
 Respuesta 200: la orden actualizada
 Errores: 400 datos inválidos | 403 Mecánico | 404 orden o mecánico no existe
          | 409 orden ENTREGADA o CANCELADA
+
+
+-------------------------------------------------------------
+37. Agregar repuesto a la orden                    (cualquier rol; el Mecánico solo las suyas)
+-------------------------------------------------------------
+POST  http://localhost:8080/api/ordenes/1/repuestos
+
+Body:
+{ "repuestoId": 1, "cantidad": 2 }
+
+Reglas: cantidad mayor a 0. Descuenta el stock y suma al total en la misma operación, al precio de
+        venta actual. No se agregan en LISTO, ENTREGADO ni CANCELADO.
+Respuesta 201: el detalle agregado (su id sirve para quitarlo) y el nuevo total
+Errores: 400 datos inválidos o repuesto desactivado | 403 orden de otro mecánico
+         | 404 orden o repuesto no existe | 409 stock insuficiente u orden en un estado que no lo admite
+
+
+-------------------------------------------------------------
+38. Quitar repuesto de la orden                    (cualquier rol; el Mecánico solo las suyas)
+-------------------------------------------------------------
+DELETE http://localhost:8080/api/ordenes/1/repuestos/1
+
+Body: ninguno
+
+Reglas: el número final es el id del detalle (no el del repuesto). Devuelve el stock y resta del total.
+Respuesta 204: sin contenido
+Errores: 403 orden de otro mecánico | 404 la orden no existe o no tiene ese detalle
+         | 409 orden ENTREGADA o CANCELADA

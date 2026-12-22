@@ -95,7 +95,9 @@ class PermisosPorEndpointTest {
             new Endpoint("PUT", "/api/ordenes/1", ADMIN_Y_RECEP),
             new Endpoint("PATCH", "/api/ordenes/1/estado", TODOS),
             new Endpoint("GET", "/api/ordenes/1/historial", TODOS),
-            new Endpoint("PATCH", "/api/ordenes/1/diagnostico", ADMIN_Y_MEC));
+            new Endpoint("PATCH", "/api/ordenes/1/diagnostico", ADMIN_Y_MEC),
+            new Endpoint("POST", "/api/ordenes/1/repuestos", TODOS),
+            new Endpoint("DELETE", "/api/ordenes/1/repuestos/1", TODOS));
 
     @Autowired
     MockMvc mvc;

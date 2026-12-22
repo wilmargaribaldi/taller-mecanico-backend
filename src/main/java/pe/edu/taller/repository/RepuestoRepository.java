@@ -26,4 +26,9 @@ public interface RepuestoRepository extends JpaRepository<Repuesto, Long> {
     @Query("UPDATE Repuesto r SET r.stock = r.stock - :cantidad"
             + " WHERE r.id = :id AND r.activo = true AND r.stock >= :cantidad")
     int descontarStock(Long id, int cantidad);
+
+    // Sin exigir activo: lo que salió del almacén vuelve aunque el repuesto se haya desactivado.
+    @Modifying
+    @Query("UPDATE Repuesto r SET r.stock = r.stock + :cantidad WHERE r.id = :id")
+    void devolverStock(Long id, int cantidad);
 }
