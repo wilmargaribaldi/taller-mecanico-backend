@@ -1,6 +1,6 @@
 PRUEBA DE ENDPOINTS (Postman) - Sistema para Taller Mecánico
 =============================================================
-29 endpoints implementados hasta el Sprint 1.
+30 endpoints implementados (Sprint 1 y órdenes del Sprint 2).
 
 Base URL:   http://localhost:8080
 Token:      todos los endpoints, salvo el login, llevan  Authorization: Bearer {{token}}
@@ -22,6 +22,7 @@ Quién entra a qué
     Auth                      login público; me: cualquier rol con sesión
     Clientes y vehículos      Administrador, Recepcionista
     Servicios y repuestos     leer: cualquier rol con sesión | crear, editar, desactivar: Administrador
+    Órdenes                   crear: Administrador, Recepcionista
     Usuarios                  Administrador (solo GET /mecanicos también para Recepcionista)
 
 Índice
@@ -31,6 +32,7 @@ Quién entra a qué
     SERVICIOS    15 listar | 16 crear | 17 editar | 18 desactivar
     REPUESTOS    19 listar | 20 ver | 21 crear | 22 editar | 23 desactivar
     USUARIOS     24 listar | 25 mecánicos | 26 ver | 27 crear | 28 editar | 29 desactivar
+    ÓRDENES      30 crear
 
 Orden sugerido para probar de corrido: 1, 5 (guardar el id), 12, 16, 21, 27, y luego los demás.
 
@@ -488,3 +490,36 @@ Body: ninguno
 No se borra: queda inactivo y ya no puede iniciar sesión.
 Respuesta 204 (sin contenido)
 Errores: 404 no existe | 409 intentar desactivar al propio usuario con el que se inició sesión
+
+
+=============================================================
+ÓRDENES DE SERVICIO
+=============================================================
+
+-------------------------------------------------------------
+30. Crear orden                                    (Administrador, Recepcionista)
+-------------------------------------------------------------
+POST  http://localhost:8080/api/ordenes
+
+Body:
+{
+  "vehiculoId": 1,
+  "mecanicoId": 3,
+  "kilometraje": 45000,
+  "fallaReportada": "El motor hace ruido al encender",
+  "prioridad": "NORMAL",
+  "fechaEntregaEst": "2027-01-15",
+  "servicios": [ { "servicioId": 1, "cantidad": 1 } ],
+  "repuestos": [ { "repuestoId": 1, "cantidad": 2 } ]
+}
+
+Antes: crear el vehículo (punto 12), un servicio (16) y un repuesto (21). mecanicoId sale del punto 25.
+Reglas: fallaReportada de 10 a 500 caracteres. prioridad NORMAL o URGENTE.
+        fechaEntregaEst de hoy en adelante (cambiar la del ejemplo si ya pasó).
+        Mínimo 1 servicio (cantidad opcional, por defecto 1). repuestos es opcional.
+        Mecánico activo. Kilometraje no menor al mayor de las órdenes no anuladas del vehículo.
+        La fecha de ingreso y los precios los pone el servidor. Descuenta el stock de los repuestos.
+Respuesta 201: la orden en estado RECIBIDO, con código OS-000001, cliente, vehículo, mecánico,
+               servicios, repuestos, total, pagado y saldo.
+Errores: 400 datos inválidos, mecánico, servicio o repuesto desactivado, o kilometraje menor
+         | 403 Mecánico | 404 vehículo, mecánico, servicio o repuesto no existe | 409 stock insuficiente

@@ -3,6 +3,7 @@ package pe.edu.taller.repository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import pe.edu.taller.entity.Repuesto;
 
@@ -19,4 +20,10 @@ public interface RepuestoRepository extends JpaRepository<Repuesto, Long> {
             + " AND (:categoria = '' OR LOWER(r.categoria) = :categoria)"
             + " AND (:stockBajo = false OR r.stock < r.stockMinimo)")
     Page<Repuesto> buscar(String buscar, String categoria, boolean stockBajo, Pageable pageable);
+
+    // Comprueba y descuenta en una sola sentencia: 0 filas = no alcanza el stock (o está desactivado).
+    @Modifying
+    @Query("UPDATE Repuesto r SET r.stock = r.stock - :cantidad"
+            + " WHERE r.id = :id AND r.activo = true AND r.stock >= :cantidad")
+    int descontarStock(Long id, int cantidad);
 }
