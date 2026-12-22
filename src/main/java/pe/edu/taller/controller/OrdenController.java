@@ -21,6 +21,8 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import pe.edu.taller.dto.AnulacionRequest;
+import pe.edu.taller.dto.CotizacionRequest;
+import pe.edu.taller.dto.CotizacionResponse;
 import pe.edu.taller.dto.DiagnosticoRequest;
 import pe.edu.taller.dto.EstadoRequest;
 import pe.edu.taller.dto.HistorialResponse;
@@ -107,6 +109,21 @@ public class OrdenController {
     public void quitarRepuesto(@PathVariable Long id, @PathVariable Long detalleId,
             Authentication autenticacion) {
         ordenService.quitarRepuesto(id, detalleId, autenticacion.getName());
+    }
+
+    // GET /{id}/cotizaciones?page=0&size=10 -> 200 | 404 (solo Administrador y Recepcionista, ver SecurityConfig)
+    @GetMapping("/{id}/cotizaciones")
+    public Page<CotizacionResponse> cotizaciones(@PathVariable Long id,
+            @PageableDefault(sort = "id") Pageable pageable) {
+        return ordenService.listarCotizaciones(id, pageable);
+    }
+
+    // POST /{id}/cotizaciones -> 201 | 400 | 404 | 409 ya hay una pendiente o el estado no admite cotizar
+    @PostMapping("/{id}/cotizaciones")
+    @ResponseStatus(HttpStatus.CREATED)
+    public CotizacionResponse cotizar(@PathVariable Long id, @Valid @RequestBody CotizacionRequest request,
+            Authentication autenticacion) {
+        return ordenService.cotizar(id, request, autenticacion.getName());
     }
 
     // GET /{id}/historial?page=0&size=50 -> 200 | 403 | 404 (en orden cronológico)

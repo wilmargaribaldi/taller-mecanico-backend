@@ -2,6 +2,7 @@ package pe.edu.taller.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -21,9 +22,12 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.util.ReflectionTestUtils;
 import pe.edu.taller.dto.AnulacionRequest;
+import pe.edu.taller.dto.CotizacionRequest;
+import pe.edu.taller.dto.CotizacionResponse;
 import pe.edu.taller.dto.DiagnosticoRequest;
 import pe.edu.taller.dto.EstadoRequest;
 import pe.edu.taller.dto.OrdenEdicion;
@@ -436,6 +440,79 @@ class OrdenCicloTest {
 
         esperaError(HttpStatus.CONFLICT, this::anular);
         verifyNoInteractions(repuestoRepository);
+    }
+
+    // ---- Cotizar ----
+
+    private CotizacionResponse cotizar() {
+        return service.cotizar(12L, new CotizacionRequest(new BigDecimal("150.00")), CORREO);
+    }
+
+    private void guardaCotizaciones() {
+        lenient().when(cotizacionRepository.save(any(Cotizacion.class))).thenAnswer(i -> i.getArgument(0));
+    }
+
+    // Con el total dentro del 10 % de lo aprobado, solo se cotiza desde DIAGNOSTICO y COTIZADO.
+    @ParameterizedTest(name = "en {0}")
+    @CsvSource({
+            "RECIBIDO,false", "DIAGNOSTICO,true", "COTIZADO,true", "APROBADO,false", "REPARACION,false",
+            "LISTO,false", "ENTREGADO,false", "CANCELADO,false"})
+    void seCotizaSoloEnLosEstadosQueLoAdmiten(String estado, boolean puede) {
+        entra(2L, "RECEPCIONISTA");
+        aprobado("100.00");
+        guardaCotizaciones();
+        OrdenServicio orden = orden(estado, "110.00");
+        orden.setDiagnostico("Bujías gastadas");
+
+        if (puede) {
+            CotizacionResponse r = cotizar();
+            assertThat(r.estado()).isEqualTo("PENDIENTE");
+            assertThat(r.monto()).isEqualByComparingTo("150.00");
+            assertThat(orden.getEstado()).isEqualTo("COTIZADO");
+            assertThat(orden.getHistorial()).singleElement()
+                    .satisfies(h -> assertThat(h.getEstado()).isEqualTo("COTIZADO"));
+        } else {
+            esperaError(HttpStatus.CONFLICT, this::cotizar);
+            assertThat(orden.getEstado()).isEqualTo(estado);
+            verify(cotizacionRepository, never()).save(any(Cotizacion.class));
+        }
+    }
+
+    @ParameterizedTest(name = "en {0}")
+    @CsvSource({"APROBADO", "REPARACION"})
+    void elSobrecostoPermiteVolverACotizar(String estado) {
+        entra(1L, "ADMINISTRADOR");
+        aprobado("100.00");
+        guardaCotizaciones();
+        OrdenServicio orden = orden(estado, "110.01");
+
+        cotizar();
+
+        assertThat(orden.getEstado()).isEqualTo("COTIZADO");
+    }
+
+    @Test
+    void sinDiagnosticoNoSeCotiza() {
+        entra(1L, "ADMINISTRADOR");
+        orden("DIAGNOSTICO", "100.00");
+
+        esperaError(HttpStatus.CONFLICT, this::cotizar);
+    }
+
+    @Test
+    void soloHayUnaCotizacionPendiente() {
+        entra(1L, "ADMINISTRADOR");
+        orden("COTIZADO", "100.00");
+        when(cotizacionRepository.findFirstByOrdenIdAndEstadoOrderByIdDesc(12L, "PENDIENTE"))
+                .thenReturn(Optional.of(mock(Cotizacion.class)));
+
+        esperaError(HttpStatus.CONFLICT, this::cotizar);
+        verify(cotizacionRepository, never()).save(any(Cotizacion.class));
+    }
+
+    @Test
+    void listarCotizacionesDeUnaOrdenInexistenteDaNoEncontrado() {
+        esperaError(HttpStatus.NOT_FOUND, () -> service.listarCotizaciones(99L, Pageable.unpaged()));
     }
 
     @Test

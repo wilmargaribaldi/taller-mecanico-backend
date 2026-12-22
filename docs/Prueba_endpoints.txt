@@ -1,6 +1,6 @@
 PRUEBA DE ENDPOINTS (Postman) - Sistema para Taller Mecánico
 =============================================================
-32 endpoints implementados (Sprint 1 y órdenes del Sprint 2).
+41 endpoints implementados (Sprint 1 y órdenes del Sprint 2).
 
 Base URL:   http://localhost:8080
 Token:      todos los endpoints, salvo el login, llevan  Authorization: Bearer {{token}}
@@ -23,6 +23,7 @@ Quién entra a qué
     Clientes y vehículos      Administrador, Recepcionista
     Servicios y repuestos     leer: cualquier rol con sesión | crear, editar, desactivar: Administrador
     Órdenes                   crear: Administrador, Recepcionista | listar y ver: cualquier rol (Mecánico: las suyas)
+    Cotizaciones              Administrador, Recepcionista
     Usuarios                  Administrador (solo GET /mecanicos también para Recepcionista)
 
 Índice
@@ -32,7 +33,9 @@ Quién entra a qué
     SERVICIOS    15 listar | 16 crear | 17 editar | 18 desactivar
     REPUESTOS    19 listar | 20 ver | 21 crear | 22 editar | 23 desactivar
     USUARIOS     24 listar | 25 mecánicos | 26 ver | 27 crear | 28 editar | 29 desactivar
-    ÓRDENES      30 crear | 31 listar | 32 ver
+    ÓRDENES      30 crear | 31 listar | 32 ver | 33 estado | 34 historial | 35 diagnóstico | 36 editar
+                 37 agregar repuesto | 38 quitar repuesto | 39 anular
+    COTIZACIONES 40 listar | 41 crear
 
 Orden sugerido para probar de corrido: 1, 5 (guardar el id), 12, 16, 21, 27, y luego los demás.
 
@@ -660,3 +663,36 @@ Reglas: comentario obligatorio (máximo 200). Devuelve el stock de todos los rep
         conservan. No se anula una orden ENTREGADA ni una ya CANCELADA.
 Respuesta 200: la orden en estado CANCELADO
 Errores: 400 sin comentario | 403 Recepcionista o Mecánico | 404 no existe | 409 orden cerrada
+
+
+=============================================================
+COTIZACIONES                                       (Administrador, Recepcionista)
+=============================================================
+
+-------------------------------------------------------------
+40. Listar cotizaciones de una orden
+-------------------------------------------------------------
+GET   http://localhost:8080/api/ordenes/1/cotizaciones?page=0&size=10
+
+Body: ninguno
+
+Respuesta 200: página con id, ordenId, monto, estado, fechaEmision y, si ya se respondió,
+               fechaRespuesta, medio y usuario (quien registró la respuesta), de la más antigua a la última.
+Errores: 403 Mecánico | 404 la orden no existe
+
+
+-------------------------------------------------------------
+41. Crear cotización
+-------------------------------------------------------------
+POST  http://localhost:8080/api/ordenes/1/cotizaciones
+
+Body:
+{ "monto": 250.00 }
+
+Antes: pasar la orden a DIAGNOSTICO (punto 33) y registrar el diagnóstico (punto 35).
+Reglas: monto mayor a 0, con máximo 2 decimales. Solo una cotización PENDIENTE a la vez.
+        Se cotiza en DIAGNOSTICO (con diagnóstico), en COTIZADO tras un rechazo, o en APROBADO y
+        REPARACION solo si el total supera en más de 10 % lo aprobado.
+Respuesta 201: la cotización PENDIENTE; la orden pasa a COTIZADO (queda en el historial).
+Errores: 400 monto inválido | 403 Mecánico | 404 la orden no existe
+         | 409 ya hay una pendiente o el estado de la orden no admite cotizar
