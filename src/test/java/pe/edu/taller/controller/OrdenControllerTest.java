@@ -10,6 +10,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.time.LocalDate;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
@@ -43,6 +45,14 @@ class OrdenControllerTest {
         String mala = VALIDA.replace("[{\"servicioId\":1}]", "[]");
 
         mvc.perform(post("/api/ordenes").contentType(MediaType.APPLICATION_JSON).content(mala))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(ordenService);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{}", "{\"monto\":0}", "{\"monto\":-5}", "{\"monto\":10.555}", "{\"monto\":100000000}"})
+    void montoInvalidoDevuelve400(String cuerpo) throws Exception {
+        mvc.perform(post("/api/ordenes/1/cotizaciones").contentType(MediaType.APPLICATION_JSON).content(cuerpo))
                 .andExpect(status().isBadRequest());
         verifyNoInteractions(ordenService);
     }

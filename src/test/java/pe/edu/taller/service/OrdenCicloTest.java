@@ -2,8 +2,12 @@ package pe.edu.taller.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
@@ -18,21 +22,31 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.util.ReflectionTestUtils;
+import pe.edu.taller.dto.AnulacionRequest;
+import pe.edu.taller.dto.CotizacionRequest;
+import pe.edu.taller.dto.CotizacionResponse;
 import pe.edu.taller.dto.DiagnosticoRequest;
 import pe.edu.taller.dto.EstadoRequest;
 import pe.edu.taller.dto.OrdenEdicion;
+import pe.edu.taller.dto.OrdenRequest;
 import pe.edu.taller.dto.OrdenResponse;
+import pe.edu.taller.dto.RepuestoAgregadoResponse;
+import pe.edu.taller.dto.RespuestaCotizacionRequest;
 import pe.edu.taller.entity.Cliente;
 import pe.edu.taller.entity.Cotizacion;
+import pe.edu.taller.entity.DetalleRepuesto;
 import pe.edu.taller.entity.OrdenServicio;
+import pe.edu.taller.entity.Repuesto;
 import pe.edu.taller.entity.Rol;
 import pe.edu.taller.entity.Usuario;
 import pe.edu.taller.entity.Vehiculo;
 import pe.edu.taller.exception.ApiException;
 import pe.edu.taller.repository.CotizacionRepository;
 import pe.edu.taller.repository.OrdenServicioRepository;
+import pe.edu.taller.repository.RepuestoRepository;
 import pe.edu.taller.repository.UsuarioRepository;
 
 // Qué se le puede hacer a una orden ya creada. La orden 12 está asignada al mecánico 3.
@@ -49,6 +63,9 @@ class OrdenCicloTest {
 
     @Mock
     CotizacionRepository cotizacionRepository;
+
+    @Mock
+    RepuestoRepository repuestoRepository;
 
     @InjectMocks
     OrdenService service;
@@ -291,6 +308,294 @@ class OrdenCicloTest {
 
         esperaError(HttpStatus.CONFLICT, () -> service.editar(12L, edicion(3L, INGRESO)));
         assertThat(orden.getFallaReportada()).isNull();
+    }
+
+    // ---- Repuestos de la orden ----
+
+    // Repuesto 5, de 20.00 la unidad.
+    private static Repuesto repuesto() {
+        Repuesto r = new Repuesto();
+        r.setNombre("Filtro");
+        r.setPrecioVenta(new BigDecimal("20.00"));
+        ReflectionTestUtils.setField(r, "id", 5L);
+        return r;
+    }
+
+    // Una orden de 100.00 con el detalle 7: 2 unidades a 15.00.
+    private OrdenServicio ordenConRepuesto(String estado) {
+        OrdenServicio orden = orden(estado, "100.00");
+        DetalleRepuesto detalle = new DetalleRepuesto(orden, repuesto(), 2, new BigDecimal("15.00"));
+        ReflectionTestUtils.setField(detalle, "id", 7L);
+        orden.getRepuestos().add(detalle);
+        return orden;
+    }
+
+    private RepuestoAgregadoResponse agregarTres() {
+        return service.agregarRepuesto(12L, new OrdenRequest.Repuesto(5L, 3), CORREO);
+    }
+
+    @Test
+    void agregarDescuentaStockYSumaAlTotal() {
+        entra(3L, "MECANICO");
+        OrdenServicio orden = orden("REPARACION", "100.00");
+        when(repuestoRepository.findById(5L)).thenReturn(Optional.of(repuesto()));
+        when(repuestoRepository.descontarStock(5L, 3)).thenReturn(1);
+
+        RepuestoAgregadoResponse r = agregarTres();
+
+        assertThat(r.total()).isEqualByComparingTo("160.00");
+        assertThat(r.detalle().precioUnitario()).isEqualByComparingTo("20.00");
+        assertThat(orden.getRepuestos()).hasSize(1);
+    }
+
+    @Test
+    void sinStockNoSeAgrega() {
+        entra(1L, "ADMINISTRADOR");
+        OrdenServicio orden = orden("REPARACION", "100.00");
+        when(repuestoRepository.findById(5L)).thenReturn(Optional.of(repuesto()));
+        when(repuestoRepository.descontarStock(5L, 3)).thenReturn(0);
+
+        esperaError(HttpStatus.CONFLICT, this::agregarTres);
+        assertThat(orden.getTotal()).isEqualByComparingTo("100.00");
+        assertThat(orden.getRepuestos()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"LISTO", "ENTREGADO", "CANCELADO"})
+    void noSeAgregaEnListaNiCerrada(String estado) {
+        entra(1L, "ADMINISTRADOR");
+        orden(estado, "100.00");
+
+        esperaError(HttpStatus.CONFLICT, this::agregarTres);
+        verifyNoInteractions(repuestoRepository);
+    }
+
+    @Test
+    void otroMecanicoNoTocaLosRepuestos() {
+        entra(4L, "MECANICO");
+        ordenConRepuesto("REPARACION");
+
+        esperaError(HttpStatus.FORBIDDEN, this::agregarTres);
+        esperaError(HttpStatus.FORBIDDEN, () -> service.quitarRepuesto(12L, 7L, CORREO));
+        verifyNoInteractions(repuestoRepository);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"REPARACION", "LISTO"})
+    void quitarDevuelveStockYRestaDelTotal(String estado) {
+        entra(1L, "ADMINISTRADOR");
+        OrdenServicio orden = ordenConRepuesto(estado);
+
+        service.quitarRepuesto(12L, 7L, CORREO);
+
+        assertThat(orden.getTotal()).isEqualByComparingTo("70.00");
+        assertThat(orden.getRepuestos()).isEmpty();
+        verify(repuestoRepository).devolverStock(5L, 2);
+    }
+
+    @Test
+    void elDetalleDebeSerDeEsaOrden() {
+        entra(1L, "ADMINISTRADOR");
+        ordenConRepuesto("REPARACION");
+
+        esperaError(HttpStatus.NOT_FOUND, () -> service.quitarRepuesto(12L, 8L, CORREO));
+        verify(repuestoRepository, never()).devolverStock(5L, 2);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"ENTREGADO", "CANCELADO"})
+    void ordenCerradaNoDevuelveRepuestos(String estado) {
+        entra(1L, "ADMINISTRADOR");
+        OrdenServicio orden = ordenConRepuesto(estado);
+
+        esperaError(HttpStatus.CONFLICT, () -> service.quitarRepuesto(12L, 7L, CORREO));
+        assertThat(orden.getRepuestos()).hasSize(1);
+        verifyNoInteractions(repuestoRepository);
+    }
+
+    // ---- Anular ----
+
+    private OrdenResponse anular() {
+        return service.anular(12L, new AnulacionRequest("El cliente desistió"), CORREO);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"RECIBIDO", "COTIZADO", "REPARACION", "LISTO"})
+    void anularDevuelveElStockYConservaElDetalle(String estado) {
+        entra(1L, "ADMINISTRADOR");
+        OrdenServicio orden = ordenConRepuesto(estado);
+
+        assertThat(anular().estado()).isEqualTo("CANCELADO");
+        verify(repuestoRepository).devolverStock(5L, 2);
+        assertThat(orden.getRepuestos()).hasSize(1);
+        assertThat(orden.getHistorial()).singleElement()
+                .satisfies(h -> assertThat(h.getComentario()).isEqualTo("El cliente desistió"));
+    }
+
+    // CANCELADO cubre la doble anulación: el stock no se devuelve dos veces.
+    @ParameterizedTest
+    @CsvSource({"ENTREGADO", "CANCELADO"})
+    void ordenCerradaNoSeAnula(String estado) {
+        entra(1L, "ADMINISTRADOR");
+        ordenConRepuesto(estado);
+
+        esperaError(HttpStatus.CONFLICT, this::anular);
+        verifyNoInteractions(repuestoRepository);
+    }
+
+    // ---- Cotizar ----
+
+    private CotizacionResponse cotizar() {
+        return service.cotizar(12L, new CotizacionRequest(new BigDecimal("150.00")), CORREO);
+    }
+
+    private void guardaCotizaciones() {
+        lenient().when(cotizacionRepository.save(any(Cotizacion.class))).thenAnswer(i -> i.getArgument(0));
+    }
+
+    // Con el total dentro del 10 % de lo aprobado, solo se cotiza desde DIAGNOSTICO y COTIZADO.
+    @ParameterizedTest(name = "en {0}")
+    @CsvSource({
+            "RECIBIDO,false", "DIAGNOSTICO,true", "COTIZADO,true", "APROBADO,false", "REPARACION,false",
+            "LISTO,false", "ENTREGADO,false", "CANCELADO,false"})
+    void seCotizaSoloEnLosEstadosQueLoAdmiten(String estado, boolean puede) {
+        entra(2L, "RECEPCIONISTA");
+        aprobado("100.00");
+        guardaCotizaciones();
+        OrdenServicio orden = orden(estado, "110.00");
+        orden.setDiagnostico("Bujías gastadas");
+
+        if (puede) {
+            CotizacionResponse r = cotizar();
+            assertThat(r.estado()).isEqualTo("PENDIENTE");
+            assertThat(r.monto()).isEqualByComparingTo("150.00");
+            assertThat(orden.getEstado()).isEqualTo("COTIZADO");
+            assertThat(orden.getHistorial()).singleElement()
+                    .satisfies(h -> assertThat(h.getEstado()).isEqualTo("COTIZADO"));
+        } else {
+            esperaError(HttpStatus.CONFLICT, this::cotizar);
+            assertThat(orden.getEstado()).isEqualTo(estado);
+            verify(cotizacionRepository, never()).save(any(Cotizacion.class));
+        }
+    }
+
+    @ParameterizedTest(name = "en {0}")
+    @CsvSource({"APROBADO", "REPARACION"})
+    void elSobrecostoPermiteVolverACotizar(String estado) {
+        entra(1L, "ADMINISTRADOR");
+        aprobado("100.00");
+        guardaCotizaciones();
+        OrdenServicio orden = orden(estado, "110.01");
+
+        cotizar();
+
+        assertThat(orden.getEstado()).isEqualTo("COTIZADO");
+    }
+
+    @Test
+    void sinDiagnosticoNoSeCotiza() {
+        entra(1L, "ADMINISTRADOR");
+        orden("DIAGNOSTICO", "100.00");
+
+        esperaError(HttpStatus.CONFLICT, this::cotizar);
+    }
+
+    @Test
+    void soloHayUnaCotizacionPendiente() {
+        entra(1L, "ADMINISTRADOR");
+        orden("COTIZADO", "100.00");
+        when(cotizacionRepository.findFirstByOrdenIdAndEstadoOrderByIdDesc(12L, "PENDIENTE"))
+                .thenReturn(Optional.of(mock(Cotizacion.class)));
+
+        esperaError(HttpStatus.CONFLICT, this::cotizar);
+        verify(cotizacionRepository, never()).save(any(Cotizacion.class));
+    }
+
+    @Test
+    void listarCotizacionesDeUnaOrdenInexistenteDaNoEncontrado() {
+        esperaError(HttpStatus.NOT_FOUND, () -> service.listarCotizaciones(99L, Pageable.unpaged()));
+    }
+
+    // ---- Aprobar o rechazar ----
+
+    // La cotización 8, pendiente, de la orden 12.
+    private Cotizacion pendiente(OrdenServicio orden) {
+        Cotizacion cotizacion = new Cotizacion(orden, new BigDecimal("150.00"), INGRESO.atTime(10, 0));
+        ReflectionTestUtils.setField(cotizacion, "id", 8L);
+        lenient().when(cotizacionRepository.bloquear(8L)).thenReturn(Optional.of(cotizacion));
+        return cotizacion;
+    }
+
+    private CotizacionResponse responder(String estado) {
+        return service.responderCotizacion(8L, new RespuestaCotizacionRequest(estado, "WHATSAPP"), CORREO);
+    }
+
+    @Test
+    void aprobarDejaLaOrdenAprobadaYRegistraQuienYComo() {
+        entra(2L, "RECEPCIONISTA");
+        OrdenServicio orden = orden("COTIZADO", "100.00");
+        pendiente(orden);
+
+        CotizacionResponse r = responder("APROBADA");
+
+        assertThat(r.estado()).isEqualTo("APROBADA");
+        assertThat(r.medio()).isEqualTo("WHATSAPP");
+        assertThat(r.usuario()).isEqualTo("Usuario 2");
+        assertThat(r.fechaRespuesta()).isNotNull();
+        assertThat(orden.getEstado()).isEqualTo("APROBADO");
+        assertThat(orden.getHistorial()).singleElement()
+                .satisfies(h -> assertThat(h.getEstado()).isEqualTo("APROBADO"));
+    }
+
+    @Test
+    void rechazarDejaLaOrdenEnCotizado() {
+        entra(1L, "ADMINISTRADOR");
+        OrdenServicio orden = orden("COTIZADO", "100.00");
+        pendiente(orden);
+
+        assertThat(responder("RECHAZADA").estado()).isEqualTo("RECHAZADA");
+        assertThat(orden.getEstado()).isEqualTo("COTIZADO");
+        assertThat(orden.getHistorial()).isEmpty();
+    }
+
+    @Test
+    void rechazarElSobrecostoVuelveALoAprobadoPeroSigueBloqueandoListo() {
+        entra(1L, "ADMINISTRADOR");
+        aprobado("100.00");
+        OrdenServicio orden = orden("COTIZADO", "130.00");
+        pendiente(orden);
+
+        responder("RECHAZADA");
+
+        assertThat(orden.getEstado()).isEqualTo("APROBADO");
+        assertThat(orden.getHistorial()).singleElement()
+                .satisfies(h -> assertThat(h.getComentario()).contains("rechazada"));
+        pasarA("REPARACION");
+        esperaError(HttpStatus.CONFLICT, () -> pasarA("LISTO"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"APROBADA", "RECHAZADA"})
+    void noSeRespondeDosVeces(String anterior) {
+        OrdenServicio orden = orden("COTIZADO", "100.00");
+        pendiente(orden).responder(anterior, "CORREO", usuario(1L, "ADMINISTRADOR"), INGRESO.atTime(11, 0));
+
+        esperaError(HttpStatus.CONFLICT, () -> responder("APROBADA"));
+        assertThat(orden.getEstado()).isEqualTo("COTIZADO");
+    }
+
+    @Test
+    void enUnaOrdenAnuladaNoSeResponde() {
+        OrdenServicio orden = orden("CANCELADO", "100.00");
+        Cotizacion cotizacion = pendiente(orden);
+
+        esperaError(HttpStatus.CONFLICT, () -> responder("APROBADA"));
+        assertThat(cotizacion.getEstado()).isEqualTo("PENDIENTE");
+    }
+
+    @Test
+    void cotizacionInexistenteDaNoEncontrado() {
+        esperaError(HttpStatus.NOT_FOUND, () -> responder("APROBADA"));
     }
 
     @Test

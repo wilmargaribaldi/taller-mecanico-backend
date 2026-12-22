@@ -13,8 +13,8 @@ El backend del Sprint 1 está fusionado (25 de 48 endpoints, pruebas en verde). 
 | 0 | Preparación | — | [ ] |
 | B1 | Crear, listar y ver órdenes | 0 | [x] |
 | B2 | Editar, estado, diagnóstico, historial | B1 | [x] |
-| B3 | Repuestos de la orden y anular | B2 | [ ] |
-| B4 | Cotizaciones | B2 | [ ] |
+| B3 | Repuestos de la orden y anular | B2 | [x] |
+| B4 | Cotizaciones | B2 | [x] |
 | F1 | Angular: base, login y menú | 0 | [ ] |
 | F2 | Angular: clientes y vehículos | F1 | [ ] |
 | F3 | Angular: repuestos, servicios, usuarios | F1 | [ ] |
@@ -56,7 +56,7 @@ Las ramas F van en `taller-frontend`, que necesita sus propias `main` y `develop
 Los documentos no las resuelven; quedan así para todas las partes.
 
 1. **Sobrecosto:** si `total > monto aprobado × 1.10`, no se puede pasar a `LISTO` (409). Una nueva cotización devuelve la orden a `COTIZADO`.
-2. **Cotización rechazada:** la orden sigue en `COTIZADO` y admite otra.
+2. **Cotización rechazada:** la orden sigue en `COTIZADO` y admite otra. Si ya había una aprobada (nueva cotización por sobrecosto), vuelve a `APROBADO` con la aprobada vigente; `LISTO` sigue bloqueado mientras se supere el 10 %.
 3. **Quién cambia el estado** con `PATCH /estado`:
    - Mecánico (solo sus órdenes): `DIAGNOSTICO`, `REPARACION`, `LISTO`.
    - Recepcionista: `ENTREGADO`.

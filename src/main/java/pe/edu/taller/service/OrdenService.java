@@ -14,6 +14,9 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import pe.edu.taller.dto.AnulacionRequest;
+import pe.edu.taller.dto.CotizacionRequest;
+import pe.edu.taller.dto.CotizacionResponse;
 import pe.edu.taller.dto.DiagnosticoRequest;
 import pe.edu.taller.dto.EstadoRequest;
 import pe.edu.taller.dto.HistorialResponse;
@@ -23,6 +26,8 @@ import pe.edu.taller.dto.OrdenListadoResponse;
 import pe.edu.taller.dto.OrdenRequest;
 import pe.edu.taller.dto.OrdenResponse;
 import pe.edu.taller.dto.OrdenResumenResponse;
+import pe.edu.taller.dto.RepuestoAgregadoResponse;
+import pe.edu.taller.dto.RespuestaCotizacionRequest;
 import pe.edu.taller.entity.Cotizacion;
 import pe.edu.taller.entity.DetalleRepuesto;
 import pe.edu.taller.entity.DetalleServicio;
@@ -147,7 +152,7 @@ public class OrdenService {
             montoAprobado(id);
         } else if (nuevo.equals("LISTO")) {
             BigDecimal aprobado = montoAprobado(id);
-            if (orden.getTotal().compareTo(aprobado.multiply(TOLERANCIA)) > 0) {
+            if (haySobrecosto(orden, aprobado)) {
                 throw ApiException.conflicto("El total supera en más de 10 % lo aprobado (" + aprobado
                         + "): se necesita una nueva cotización");
             }
@@ -237,6 +242,10 @@ public class OrdenService {
         }
     }
 
+    private static boolean haySobrecosto(OrdenServicio orden, BigDecimal aprobado) {
+        return orden.getTotal().compareTo(aprobado.multiply(TOLERANCIA)) > 0;
+    }
+
     private BigDecimal montoAprobado(Long ordenId) {
         return cotizacionRepository.findFirstByOrdenIdAndEstadoOrderByIdDesc(ordenId, "APROBADA")
                 .map(Cotizacion::getMonto)
@@ -273,6 +282,130 @@ public class OrdenService {
             orden.setTrabajosRealizados(request.trabajosRealizados());
         }
         return aResponse(orden, ordenRepository.sumaPagos(id));
+    }
+
+    @Transactional
+    public RepuestoAgregadoResponse agregarRepuesto(Long id, OrdenRequest.Repuesto request, String correo) {
+        OrdenServicio orden = bloquear(id);
+        exigirAsignada(orden, usuarioActual(correo));
+        exigirAbierta(orden);
+        // En LISTO el control del 10 % ya pasó: agregar ahora lo saltaría.
+        if (orden.getEstado().equals("LISTO")) {
+            throw ApiException.conflicto("No se agregan repuestos a una orden en estado LISTO");
+        }
+        Repuesto repuesto = descontarStock(request.repuestoId(), request.cantidad());
+        DetalleRepuesto detalle = new DetalleRepuesto(orden, repuesto, request.cantidad(), repuesto.getPrecioVenta());
+        orden.getRepuestos().add(detalle);
+        orden.setTotal(orden.getTotal().add(importe(detalle)));
+        // El detalle recibe su id al escribirse en la BD.
+        ordenRepository.flush();
+        return new RepuestoAgregadoResponse(aResponse(detalle), orden.getTotal());
+    }
+
+    @Transactional
+    public void quitarRepuesto(Long id, Long detalleId, String correo) {
+        OrdenServicio orden = bloquear(id);
+        exigirAsignada(orden, usuarioActual(correo));
+        exigirAbierta(orden);
+        DetalleRepuesto detalle = orden.getRepuestos().stream()
+                .filter(d -> d.getId().equals(detalleId))
+                .findFirst()
+                .orElseThrow(() -> ApiException.noEncontrado("La orden no tiene el detalle con id " + detalleId));
+        orden.getRepuestos().remove(detalle);
+        orden.setTotal(orden.getTotal().subtract(importe(detalle)));
+        repuestoRepository.devolverStock(detalle.getRepuesto().getId(), detalle.getCantidad());
+    }
+
+    // Solo el Administrador llega aquí (ver SecurityConfig). Los detalles se conservan como registro.
+    @Transactional
+    public OrdenResponse anular(Long id, AnulacionRequest request, String correo) {
+        OrdenServicio orden = bloquear(id);
+        exigirAbierta(orden);
+        Usuario usuario = usuarioActual(correo);
+        // En orden de id, igual que al crear: evita interbloqueos.
+        orden.getRepuestos().stream()
+                .sorted(Comparator.comparing((DetalleRepuesto d) -> d.getRepuesto().getId()))
+                .forEach(d -> repuestoRepository.devolverStock(d.getRepuesto().getId(), d.getCantidad()));
+        orden.setEstado("CANCELADO");
+        orden.getHistorial().add(new HistorialEstado(orden, usuario, orden.getEstado(),
+                LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS), request.comentario()));
+        return aResponse(orden, ordenRepository.sumaPagos(id));
+    }
+
+    // Solo Administrador y Recepcionista llegan a las cotizaciones (ver SecurityConfig).
+    @Transactional(readOnly = true)
+    public Page<CotizacionResponse> listarCotizaciones(Long id, Pageable pageable) {
+        if (!ordenRepository.existsById(id)) {
+            throw ordenNoExiste(id);
+        }
+        return cotizacionRepository.findByOrdenId(id, pageable).map(OrdenService::aResponse);
+    }
+
+    @Transactional
+    public CotizacionResponse cotizar(Long id, CotizacionRequest request, String correo) {
+        OrdenServicio orden = bloquear(id);
+        exigirAbierta(orden);
+        if (cotizacionRepository.findFirstByOrdenIdAndEstadoOrderByIdDesc(id, "PENDIENTE").isPresent()) {
+            throw ApiException.conflicto("La orden ya tiene una cotización pendiente de respuesta");
+        }
+        switch (orden.getEstado()) {
+            case "DIAGNOSTICO" -> {
+                if (orden.getDiagnostico() == null) {
+                    throw ApiException.conflicto("Registre el diagnóstico antes de cotizar");
+                }
+            }
+            // Sin pendiente, una orden en COTIZADO es porque se rechazó la anterior.
+            case "COTIZADO" -> { }
+            case "APROBADO", "REPARACION" -> {
+                if (!haySobrecosto(orden, montoAprobado(id))) {
+                    throw ApiException.conflicto(
+                            "Solo se vuelve a cotizar si el total supera en más de 10 % lo aprobado");
+                }
+            }
+            default -> throw ApiException.conflicto("No se cotiza una orden en estado " + orden.getEstado());
+        }
+
+        LocalDateTime ahora = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
+        orden.setEstado("COTIZADO");
+        orden.getHistorial().add(new HistorialEstado(orden, usuarioActual(correo), orden.getEstado(), ahora, null));
+        return aResponse(cotizacionRepository.save(new Cotizacion(orden, request.monto(), ahora)));
+    }
+
+    @Transactional
+    public CotizacionResponse responderCotizacion(Long cotizacionId, RespuestaCotizacionRequest request,
+            String correo) {
+        // Primero los dos bloqueos, sin otras lecturas antes: dos respuestas a la vez no pasan ambas.
+        Cotizacion cotizacion = cotizacionRepository.bloquear(cotizacionId).orElseThrow(
+                () -> ApiException.noEncontrado("No existe la cotización con id " + cotizacionId));
+        OrdenServicio orden = bloquear(cotizacion.getOrden().getId());
+        exigirAbierta(orden);
+        if (!cotizacion.getEstado().equals("PENDIENTE")) {
+            throw ApiException.conflicto("La cotización ya fue respondida: " + cotizacion.getEstado());
+        }
+
+        Usuario usuario = usuarioActual(correo);
+        LocalDateTime ahora = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
+        cotizacion.responder(request.estado(), request.medio(), usuario, ahora);
+        // Si se rechaza una nueva cotización (por sobrecosto), la aprobada antes sigue vigente. Si no había
+        // ninguna, la orden sigue en COTIZADO y admite otra.
+        boolean aprueba = request.estado().equals("APROBADA");
+        if (aprueba || cotizacionRepository
+                .findFirstByOrdenIdAndEstadoOrderByIdDesc(orden.getId(), "APROBADA").isPresent()) {
+            orden.setEstado("APROBADO");
+            orden.getHistorial().add(new HistorialEstado(orden, usuario, orden.getEstado(), ahora,
+                    aprueba ? null : "Nueva cotización rechazada: sigue vigente la anterior"));
+        }
+        return aResponse(cotizacion);
+    }
+
+    private static CotizacionResponse aResponse(Cotizacion c) {
+        return new CotizacionResponse(c.getId(), c.getOrden().getId(), c.getMonto(), c.getEstado(),
+                c.getFechaEmision(), c.getFechaRespuesta(), c.getMedioRespuesta(),
+                c.getUsuario() == null ? null : c.getUsuario().getNombre());
+    }
+
+    private static BigDecimal importe(DetalleRepuesto detalle) {
+        return detalle.getPrecioUnitario().multiply(BigDecimal.valueOf(detalle.getCantidad()));
     }
 
     private Usuario usuarioActual(String correo) {
@@ -326,11 +459,12 @@ public class OrdenService {
                         .map(d -> new OrdenResponse.Servicio(d.getId(), d.getServicio().getId(),
                                 d.getServicio().getNombre(), d.getCantidad(), d.getPrecio()))
                         .toList(),
-                o.getRepuestos().stream()
-                        .map(d -> new OrdenResponse.Repuesto(d.getId(), d.getRepuesto().getId(),
-                                d.getRepuesto().getCodigo(), d.getRepuesto().getNombre(), d.getCantidad(),
-                                d.getPrecioUnitario()))
-                        .toList(),
+                o.getRepuestos().stream().map(OrdenService::aResponse).toList(),
                 o.getTotal(), pagado, o.getTotal().subtract(pagado));
+    }
+
+    private static OrdenResponse.Repuesto aResponse(DetalleRepuesto d) {
+        return new OrdenResponse.Repuesto(d.getId(), d.getRepuesto().getId(), d.getRepuesto().getCodigo(),
+                d.getRepuesto().getNombre(), d.getCantidad(), d.getPrecioUnitario());
     }
 }
