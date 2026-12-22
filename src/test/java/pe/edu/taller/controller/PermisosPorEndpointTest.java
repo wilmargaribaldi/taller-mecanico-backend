@@ -43,7 +43,7 @@ import pe.edu.taller.service.VehiculoService;
  * Al sumar un endpoint nuevo hay que agregarlo a ENDPOINTS.
  */
 @WebMvcTest({AuthController.class, ClienteController.class, VehiculoController.class, ServicioController.class,
-        RepuestoController.class, UsuarioController.class})
+        RepuestoController.class, UsuarioController.class, OrdenController.class, CotizacionController.class})
 @Import({SecurityConfig.class, ErrorSeguridad.class})
 class PermisosPorEndpointTest {
 
@@ -54,6 +54,7 @@ class PermisosPorEndpointTest {
 
     private static final Set<String> TODOS = Set.of(ADMIN, RECEP, MEC);
     private static final Set<String> ADMIN_Y_RECEP = Set.of(ADMIN, RECEP);
+    private static final Set<String> ADMIN_Y_MEC = Set.of(ADMIN, MEC);
     private static final Set<String> SOLO_ADMIN = Set.of(ADMIN);
 
     private record Endpoint(String metodo, String ruta, Set<String> permitidos) {
@@ -87,7 +88,20 @@ class PermisosPorEndpointTest {
             new Endpoint("POST", "/api/usuarios", SOLO_ADMIN),
             new Endpoint("PUT", "/api/usuarios/1", SOLO_ADMIN),
             new Endpoint("DELETE", "/api/usuarios/1", SOLO_ADMIN),
-            new Endpoint("GET", "/api/usuarios/mecanicos", ADMIN_Y_RECEP));
+            new Endpoint("GET", "/api/usuarios/mecanicos", ADMIN_Y_RECEP),
+            new Endpoint("POST", "/api/ordenes", ADMIN_Y_RECEP),
+            new Endpoint("GET", "/api/ordenes", TODOS),
+            new Endpoint("GET", "/api/ordenes/1", TODOS),
+            new Endpoint("PUT", "/api/ordenes/1", ADMIN_Y_RECEP),
+            new Endpoint("PATCH", "/api/ordenes/1/estado", TODOS),
+            new Endpoint("GET", "/api/ordenes/1/historial", TODOS),
+            new Endpoint("PATCH", "/api/ordenes/1/diagnostico", ADMIN_Y_MEC),
+            new Endpoint("POST", "/api/ordenes/1/repuestos", TODOS),
+            new Endpoint("DELETE", "/api/ordenes/1/repuestos/1", TODOS),
+            new Endpoint("PATCH", "/api/ordenes/1/anular", SOLO_ADMIN),
+            new Endpoint("GET", "/api/ordenes/1/cotizaciones", ADMIN_Y_RECEP),
+            new Endpoint("POST", "/api/ordenes/1/cotizaciones", ADMIN_Y_RECEP),
+            new Endpoint("PATCH", "/api/cotizaciones/1", ADMIN_Y_RECEP));
 
     @Autowired
     MockMvc mvc;

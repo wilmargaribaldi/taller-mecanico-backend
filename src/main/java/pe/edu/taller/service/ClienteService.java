@@ -29,7 +29,7 @@ public class ClienteService {
         Page<Cliente> pagina = texto.isEmpty()
                 ? clienteRepository.findAll(pageable)
                 : clienteRepository.findByNombresContainingIgnoreCaseOrNumeroDocumentoContaining(texto, texto, pageable);
-        return pagina.map(this::aResponse);
+        return pagina.map(ClienteService::aResponse);
     }
 
     @Transactional(readOnly = true)
@@ -86,7 +86,7 @@ public class ClienteService {
         return t.isEmpty() ? null : t;
     }
 
-    private ClienteResponse aResponse(Cliente c) {
+    static ClienteResponse aResponse(Cliente c) {
         return new ClienteResponse(c.getId(), c.getTipoDocumento(), c.getNumeroDocumento(),
                 c.getNombres(), c.getTelefono(), c.getCorreo(), c.getDireccion());
     }

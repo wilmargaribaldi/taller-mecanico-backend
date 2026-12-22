@@ -71,7 +71,7 @@ class ClienteControllerTest {
     @Test
     void ordenesDelClienteDevuelve200() throws Exception {
         when(ordenService.listarPorCliente(eq(1L), any(Pageable.class))).thenReturn(new PageImpl<>(List.of(
-                new OrdenResumenResponse("OS-0001", "ABC-123", LocalDateTime.of(2026, 12, 1, 9, 30), "RECIBIDO"))));
+                new OrdenResumenResponse(1L, "OS-0001", "ABC-123", LocalDateTime.of(2026, 12, 1, 9, 30), "RECIBIDO"))));
 
         mvc.perform(get("/api/clientes/1/ordenes"))
                 .andExpect(status().isOk())

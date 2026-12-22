@@ -31,7 +31,7 @@ public class VehiculoService {
     @Transactional(readOnly = true)
     public Page<VehiculoResponse> listar(String placa, Pageable pageable) {
         String texto = placa == null ? "" : placa.replaceAll("[\\s-]", "").toUpperCase(Locale.ROOT);
-        return vehiculoRepository.buscarPorPlaca(texto, pageable).map(this::aResponse);
+        return vehiculoRepository.buscarPorPlaca(texto, pageable).map(VehiculoService::aResponse);
     }
 
     @Transactional(readOnly = true)
@@ -72,7 +72,7 @@ public class VehiculoService {
         if (!clienteRepository.existsById(clienteId)) {
             throw ApiException.noEncontrado("No existe el cliente con id " + clienteId);
         }
-        return vehiculoRepository.findByClienteId(clienteId, pageable).map(this::aResponse);
+        return vehiculoRepository.findByClienteId(clienteId, pageable).map(VehiculoService::aResponse);
     }
 
     private Vehiculo buscarPorId(Long id) {
@@ -104,7 +104,7 @@ public class VehiculoService {
         return t.isEmpty() ? null : t;
     }
 
-    private VehiculoResponse aResponse(Vehiculo v) {
+    static VehiculoResponse aResponse(Vehiculo v) {
         return new VehiculoResponse(v.getId(), v.getCliente().getId(), v.getCliente().getNombres(),
                 v.getPlaca(), v.getMarca(), v.getModelo(), v.getAnio(), v.getColor(), v.getCombustible());
     }
