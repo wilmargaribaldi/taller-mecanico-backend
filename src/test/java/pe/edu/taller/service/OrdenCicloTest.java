@@ -19,6 +19,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.util.ReflectionTestUtils;
+import pe.edu.taller.dto.DiagnosticoRequest;
 import pe.edu.taller.dto.EstadoRequest;
 import pe.edu.taller.dto.OrdenResponse;
 import pe.edu.taller.entity.Cliente;
@@ -194,5 +195,38 @@ class OrdenCicloTest {
         when(ordenRepository.sumaPagos(12L)).thenReturn(new BigDecimal("100.00"));
 
         assertThat(pasarA("ENTREGADO").saldo()).isEqualByComparingTo("0");
+    }
+
+    // ---- Diagnóstico ----
+
+    @Test
+    void elMecanicoAsignadoActualizaSoloLoQueEnvia() {
+        entra(3L, "MECANICO");
+        orden("DIAGNOSTICO", "100.00").setDiagnostico("Bujías gastadas");
+
+        OrdenResponse r = service.diagnosticar(12L, new DiagnosticoRequest(null, "Cambio de bujías"), CORREO);
+
+        assertThat(r.diagnostico()).isEqualTo("Bujías gastadas");
+        assertThat(r.trabajosRealizados()).isEqualTo("Cambio de bujías");
+    }
+
+    @Test
+    void otroMecanicoNoDiagnostica() {
+        entra(4L, "MECANICO");
+        orden("DIAGNOSTICO", "100.00");
+
+        esperaError(HttpStatus.FORBIDDEN,
+                () -> service.diagnosticar(12L, new DiagnosticoRequest("x", null), CORREO));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"ENTREGADO", "CANCELADO"})
+    void ordenCerradaNoSeDiagnostica(String estado) {
+        entra(1L, "ADMINISTRADOR");
+        OrdenServicio orden = orden(estado, "100.00");
+
+        esperaError(HttpStatus.CONFLICT,
+                () -> service.diagnosticar(12L, new DiagnosticoRequest("x", null), CORREO));
+        assertThat(orden.getDiagnostico()).isNull();
     }
 }

@@ -583,3 +583,18 @@ Body: ninguno
 
 Respuesta 200: página con fecha, estado, usuario y comentario, en orden cronológico
 Errores: 403 Mecánico con una orden de otro | 404 no existe
+
+
+-------------------------------------------------------------
+35. Registrar diagnóstico                          (Administrador o el Mecánico asignado)
+-------------------------------------------------------------
+PATCH http://localhost:8080/api/ordenes/1/diagnostico
+
+Body:
+{ "diagnostico": "Bujías gastadas", "trabajosRealizados": "Cambio de bujías" }
+
+Reglas: al menos uno de los dos (máximo 500 cada uno). El que no se envía, o va en blanco,
+        conserva su valor. No cambia el estado (eso es el punto 33).
+Respuesta 200: la orden actualizada
+Errores: 400 datos inválidos | 403 Recepcionista u orden de otro mecánico | 404 no existe
+         | 409 orden ENTREGADA o CANCELADA

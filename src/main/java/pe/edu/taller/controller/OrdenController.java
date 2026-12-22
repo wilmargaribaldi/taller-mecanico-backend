@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import pe.edu.taller.dto.DiagnosticoRequest;
 import pe.edu.taller.dto.EstadoRequest;
 import pe.edu.taller.dto.HistorialResponse;
 import pe.edu.taller.dto.OrdenListadoResponse;
@@ -65,6 +66,13 @@ public class OrdenController {
     public OrdenResponse cambiarEstado(@PathVariable Long id, @Valid @RequestBody EstadoRequest request,
             Authentication autenticacion) {
         return ordenService.cambiarEstado(id, request, autenticacion.getName());
+    }
+
+    // PATCH /{id}/diagnostico -> 200 | 400 | 403 | 404 | 409 (Administrador o el Mecánico asignado)
+    @PatchMapping("/{id}/diagnostico")
+    public OrdenResponse diagnosticar(@PathVariable Long id, @Valid @RequestBody DiagnosticoRequest request,
+            Authentication autenticacion) {
+        return ordenService.diagnosticar(id, request, autenticacion.getName());
     }
 
     // GET /{id}/historial?page=0&size=50 -> 200 | 403 | 404 (en orden cronológico)

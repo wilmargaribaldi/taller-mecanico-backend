@@ -14,6 +14,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import pe.edu.taller.dto.DiagnosticoRequest;
 import pe.edu.taller.dto.EstadoRequest;
 import pe.edu.taller.dto.HistorialResponse;
 import pe.edu.taller.dto.MecanicoResponse;
@@ -239,6 +240,21 @@ public class OrdenService {
         return cotizacionRepository.findFirstByOrdenIdAndEstadoOrderByIdDesc(ordenId, "APROBADA")
                 .map(Cotizacion::getMonto)
                 .orElseThrow(() -> ApiException.conflicto("La orden no tiene una cotización aprobada"));
+    }
+
+    // La Recepcionista no llega aquí (ver SecurityConfig).
+    @Transactional
+    public OrdenResponse diagnosticar(Long id, DiagnosticoRequest request, String correo) {
+        OrdenServicio orden = bloquear(id);
+        exigirAsignada(orden, usuarioActual(correo));
+        exigirAbierta(orden);
+        if (request.diagnostico() != null) {
+            orden.setDiagnostico(request.diagnostico());
+        }
+        if (request.trabajosRealizados() != null) {
+            orden.setTrabajosRealizados(request.trabajosRealizados());
+        }
+        return aResponse(orden, ordenRepository.sumaPagos(id));
     }
 
     private Usuario usuarioActual(String correo) {
