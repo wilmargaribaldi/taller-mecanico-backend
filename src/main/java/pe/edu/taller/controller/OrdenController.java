@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -21,6 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
 import pe.edu.taller.dto.DiagnosticoRequest;
 import pe.edu.taller.dto.EstadoRequest;
 import pe.edu.taller.dto.HistorialResponse;
+import pe.edu.taller.dto.OrdenEdicion;
 import pe.edu.taller.dto.OrdenListadoResponse;
 import pe.edu.taller.dto.OrdenRequest;
 import pe.edu.taller.dto.OrdenResponse;
@@ -59,6 +61,12 @@ public class OrdenController {
     @ResponseStatus(HttpStatus.CREATED)
     public OrdenResponse crear(@Valid @RequestBody OrdenRequest request, Authentication autenticacion) {
         return ordenService.crear(request, autenticacion.getName());
+    }
+
+    // PUT /{id} -> 200 | 400 | 404 | 409 orden cerrada (solo Administrador y Recepcionista, ver SecurityConfig)
+    @PutMapping("/{id}")
+    public OrdenResponse editar(@PathVariable Long id, @Valid @RequestBody OrdenEdicion request) {
+        return ordenService.editar(id, request);
     }
 
     // PATCH /{id}/estado -> 200 | 400 | 403 | 404 | 409 (qué rol pide cada estado lo controla OrdenService)

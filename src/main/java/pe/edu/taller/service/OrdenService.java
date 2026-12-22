@@ -18,6 +18,7 @@ import pe.edu.taller.dto.DiagnosticoRequest;
 import pe.edu.taller.dto.EstadoRequest;
 import pe.edu.taller.dto.HistorialResponse;
 import pe.edu.taller.dto.MecanicoResponse;
+import pe.edu.taller.dto.OrdenEdicion;
 import pe.edu.taller.dto.OrdenListadoResponse;
 import pe.edu.taller.dto.OrdenRequest;
 import pe.edu.taller.dto.OrdenResponse;
@@ -240,6 +241,23 @@ public class OrdenService {
         return cotizacionRepository.findFirstByOrdenIdAndEstadoOrderByIdDesc(ordenId, "APROBADA")
                 .map(Cotizacion::getMonto)
                 .orElseThrow(() -> ApiException.conflicto("La orden no tiene una cotización aprobada"));
+    }
+
+    @Transactional
+    public OrdenResponse editar(Long id, OrdenEdicion request) {
+        OrdenServicio orden = bloquear(id);
+        exigirAbierta(orden);
+        if (request.fechaEntregaEst().isBefore(orden.getFechaIngreso().toLocalDate())) {
+            throw ApiException.invalido("La entrega estimada no puede ser anterior al ingreso");
+        }
+        // Solo se valida al cambiarlo: desactivar un mecánico no impide editar sus órdenes.
+        if (!orden.getMecanico().getId().equals(request.mecanicoId())) {
+            orden.setMecanico(mecanicoActivo(request.mecanicoId()));
+        }
+        orden.setFallaReportada(request.fallaReportada());
+        orden.setPrioridad(request.prioridad());
+        orden.setFechaEntregaEst(request.fechaEntregaEst());
+        return aResponse(orden, ordenRepository.sumaPagos(id));
     }
 
     // La Recepcionista no llega aquí (ver SecurityConfig).

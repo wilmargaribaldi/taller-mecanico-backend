@@ -7,6 +7,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
@@ -21,6 +22,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.test.util.ReflectionTestUtils;
 import pe.edu.taller.dto.DiagnosticoRequest;
 import pe.edu.taller.dto.EstadoRequest;
+import pe.edu.taller.dto.OrdenEdicion;
 import pe.edu.taller.dto.OrdenResponse;
 import pe.edu.taller.entity.Cliente;
 import pe.edu.taller.entity.Cotizacion;
@@ -228,5 +230,73 @@ class OrdenCicloTest {
         esperaError(HttpStatus.CONFLICT,
                 () -> service.diagnosticar(12L, new DiagnosticoRequest("x", null), CORREO));
         assertThat(orden.getDiagnostico()).isNull();
+    }
+
+    // ---- Editar ----
+
+    private static final LocalDate INGRESO = LocalDate.of(2026, 12, 1);
+
+    private OrdenServicio ordenIngresada(String estado) {
+        OrdenServicio orden = orden(estado, "100.00");
+        orden.setFechaIngreso(INGRESO.atTime(9, 0));
+        return orden;
+    }
+
+    private static OrdenEdicion edicion(Long mecanicoId, LocalDate entrega) {
+        return new OrdenEdicion("Frenos que rechinan", "URGENTE", mecanicoId, entrega);
+    }
+
+    @Test
+    void editaAunqueSuMecanicoYaNoEsteActivo() {
+        OrdenServicio orden = ordenIngresada("REPARACION");
+        orden.getMecanico().setActivo(false);
+
+        OrdenResponse r = service.editar(12L, edicion(3L, INGRESO));
+
+        assertThat(r.fallaReportada()).isEqualTo("Frenos que rechinan");
+        assertThat(r.prioridad()).isEqualTo("URGENTE");
+        assertThat(r.fechaEntregaEst()).isEqualTo(INGRESO);
+    }
+
+    @Test
+    void elMecanicoNuevoDebeEstarActivo() {
+        ordenIngresada("RECIBIDO");
+        Usuario otro = usuario(4L, "MECANICO");
+        otro.setActivo(false);
+        when(usuarioRepository.findById(4L)).thenReturn(Optional.of(otro));
+
+        esperaError(HttpStatus.BAD_REQUEST, () -> service.editar(12L, edicion(4L, INGRESO)));
+    }
+
+    @Test
+    void cambiaDeMecanico() {
+        ordenIngresada("RECIBIDO");
+        Usuario otro = usuario(4L, "MECANICO");
+        when(usuarioRepository.findById(4L)).thenReturn(Optional.of(otro));
+
+        assertThat(service.editar(12L, edicion(4L, INGRESO)).mecanico().id()).isEqualTo(4L);
+    }
+
+    @Test
+    void entregaEstimadaAnteriorAlIngresoEsInvalida() {
+        ordenIngresada("RECIBIDO");
+
+        esperaError(HttpStatus.BAD_REQUEST, () -> service.editar(12L, edicion(3L, INGRESO.minusDays(1))));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"ENTREGADO", "CANCELADO"})
+    void ordenCerradaNoSeEdita(String estado) {
+        OrdenServicio orden = ordenIngresada(estado);
+
+        esperaError(HttpStatus.CONFLICT, () -> service.editar(12L, edicion(3L, INGRESO)));
+        assertThat(orden.getFallaReportada()).isNull();
+    }
+
+    @Test
+    void ordenInexistenteDaNoEncontrado() {
+        when(ordenRepository.bloquear(99L)).thenReturn(Optional.empty());
+
+        esperaError(HttpStatus.NOT_FOUND, () -> service.editar(99L, edicion(3L, INGRESO)));
     }
 }

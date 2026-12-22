@@ -598,3 +598,23 @@ Reglas: al menos uno de los dos (máximo 500 cada uno). El que no se envía, o v
 Respuesta 200: la orden actualizada
 Errores: 400 datos inválidos | 403 Recepcionista u orden de otro mecánico | 404 no existe
          | 409 orden ENTREGADA o CANCELADA
+
+
+-------------------------------------------------------------
+36. Editar orden                                   (Administrador, Recepcionista)
+-------------------------------------------------------------
+PUT   http://localhost:8080/api/ordenes/1
+
+Body:
+{
+  "fallaReportada": "Los frenos rechinan al detenerse",
+  "prioridad": "URGENTE",
+  "mecanicoId": 3,
+  "fechaEntregaEst": "2027-01-20"
+}
+
+Reglas: los cuatro campos son obligatorios. fechaEntregaEst no anterior al ingreso (cambiar la del
+        ejemplo si hace falta). El mecánico solo se valida (activo, rol MECANICO) si cambia.
+Respuesta 200: la orden actualizada
+Errores: 400 datos inválidos | 403 Mecánico | 404 orden o mecánico no existe
+         | 409 orden ENTREGADA o CANCELADA

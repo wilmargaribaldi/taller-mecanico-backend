@@ -92,6 +92,7 @@ class PermisosPorEndpointTest {
             new Endpoint("POST", "/api/ordenes", ADMIN_Y_RECEP),
             new Endpoint("GET", "/api/ordenes", TODOS),
             new Endpoint("GET", "/api/ordenes/1", TODOS),
+            new Endpoint("PUT", "/api/ordenes/1", ADMIN_Y_RECEP),
             new Endpoint("PATCH", "/api/ordenes/1/estado", TODOS),
             new Endpoint("GET", "/api/ordenes/1/historial", TODOS),
             new Endpoint("PATCH", "/api/ordenes/1/diagnostico", ADMIN_Y_MEC));
