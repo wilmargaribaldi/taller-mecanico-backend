@@ -85,6 +85,7 @@ class OrdenServiceTest {
         Vehiculo vehiculo = mock(Vehiculo.class);
         when(vehiculo.getPlaca()).thenReturn("ABC-123");
         OrdenServicio orden = mock(OrdenServicio.class);
+        when(orden.getId()).thenReturn(5L);
         when(orden.getCodigo()).thenReturn("OS-0001");
         when(orden.getVehiculo()).thenReturn(vehiculo);
         when(orden.getFechaIngreso()).thenReturn(fecha);
@@ -94,7 +95,7 @@ class OrdenServiceTest {
 
         List<OrdenResumenResponse> r = service.listarPorCliente(1L, PAGINA).getContent();
 
-        assertThat(r).containsExactly(new OrdenResumenResponse("OS-0001", "ABC-123", fecha, "RECIBIDO"));
+        assertThat(r).containsExactly(new OrdenResumenResponse(5L, "OS-0001", "ABC-123", fecha, "RECIBIDO"));
     }
 
     @Test
@@ -257,5 +258,97 @@ class OrdenServiceTest {
         when(vehiculoRepository.findById(2L)).thenReturn(Optional.empty());
 
         esperaError(HttpStatus.NOT_FOUND);
+    }
+
+    // ---- Listar y ver ----
+
+    private static final String CORREO_MECANICO = "mecanico@taller.pe";
+
+    private void entra(String correo, Usuario usuario) {
+        when(usuarioRepository.findByCorreo(correo)).thenReturn(Optional.of(usuario));
+    }
+
+    private static OrdenServicio nuevaOrden(Usuario asignado) {
+        Cliente cliente = new Cliente();
+        cliente.setNombres("Ana");
+        Vehiculo vehiculo = new Vehiculo();
+        vehiculo.setCliente(cliente);
+        vehiculo.setPlaca("ABC-123");
+        OrdenServicio orden = new OrdenServicio();
+        orden.setVehiculo(vehiculo);
+        orden.setMecanico(asignado);
+        return orden;
+    }
+
+    private OrdenServicio ordenDe(Usuario asignado) {
+        OrdenServicio orden = nuevaOrden(asignado);
+        orden.setTotal(new BigDecimal("100.00"));
+        ReflectionTestUtils.setField(orden, "id", 12L);
+        when(ordenRepository.findById(12L)).thenReturn(Optional.of(orden));
+        return orden;
+    }
+
+    @Test
+    void mecanicoNoPuedeVerLaOrdenDeOtro() {
+        entra(CORREO_MECANICO, mecanico);
+        ordenDe(usuario(4L, "MECANICO", true));
+
+        assertThatThrownBy(() -> service.obtener(12L, CORREO_MECANICO)).isInstanceOfSatisfying(ApiException.class,
+                e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.FORBIDDEN));
+    }
+
+    @Test
+    void mecanicoVeSuOrdenConPagadoYSaldo() {
+        entra(CORREO_MECANICO, mecanico);
+        ordenDe(mecanico);
+        when(ordenRepository.sumaPagos(12L)).thenReturn(new BigDecimal("30.00"));
+
+        OrdenResponse r = service.obtener(12L, CORREO_MECANICO);
+
+        assertThat(r.cliente().nombres()).isEqualTo("Ana");
+        assertThat(r.pagado()).isEqualByComparingTo("30.00");
+        assertThat(r.saldo()).isEqualByComparingTo("70.00");
+    }
+
+    @Test
+    void ordenInexistenteDaNoEncontrado() {
+        entra(CORREO_MECANICO, mecanico);
+        when(ordenRepository.findById(99L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.obtener(99L, CORREO_MECANICO)).isInstanceOfSatisfying(ApiException.class,
+                e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.NOT_FOUND));
+    }
+
+    @Test
+    void elListadoDelMecanicoIgnoraElMecanicoIdPedido() {
+        entra(CORREO_MECANICO, mecanico);
+        when(ordenRepository.buscar("", "", "", 3L, null, null, PAGINA)).thenReturn(Page.empty());
+
+        service.listar(null, null, 4L, null, null, PAGINA, CORREO_MECANICO);
+
+        verify(ordenRepository).buscar("", "", "", 3L, null, null, PAGINA);
+    }
+
+    @Test
+    void elListadoNormalizaLosFiltrosYHastaIncluyeTodoElDia() {
+        entra(RECEPCION, usuario(2L, "RECEPCIONISTA", true));
+        LocalDate dia = LocalDate.of(2026, 12, 1);
+        when(ordenRepository.buscar("abc-1", "abc1", "RECIBIDO", 4L, dia.atStartOfDay(),
+                dia.plusDays(1).atStartOfDay(), PAGINA)).thenReturn(new PageImpl<>(List.of(nuevaOrden(mecanico))));
+
+        assertThat(service.listar(" ABC-1 ", "recibido", 4L, dia, dia, PAGINA, RECEPCION)).singleElement()
+                .satisfies(o -> {
+                    assertThat(o.cliente()).isEqualTo("Ana");
+                    assertThat(o.placa()).isEqualTo("ABC-123");
+                });
+    }
+
+    @Test
+    void desdePosteriorAHastaEsInvalido() {
+        LocalDate dia = LocalDate.of(2026, 12, 1);
+
+        assertThatThrownBy(() -> service.listar(null, null, null, dia.plusDays(1), dia, PAGINA, RECEPCION))
+                .isInstanceOfSatisfying(ApiException.class,
+                        e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST));
     }
 }

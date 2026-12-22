@@ -54,6 +54,7 @@ class PermisosPorEndpointTest {
 
     private static final Set<String> TODOS = Set.of(ADMIN, RECEP, MEC);
     private static final Set<String> ADMIN_Y_RECEP = Set.of(ADMIN, RECEP);
+    private static final Set<String> ADMIN_Y_MEC = Set.of(ADMIN, MEC);
     private static final Set<String> SOLO_ADMIN = Set.of(ADMIN);
 
     private record Endpoint(String metodo, String ruta, Set<String> permitidos) {
@@ -88,7 +89,13 @@ class PermisosPorEndpointTest {
             new Endpoint("PUT", "/api/usuarios/1", SOLO_ADMIN),
             new Endpoint("DELETE", "/api/usuarios/1", SOLO_ADMIN),
             new Endpoint("GET", "/api/usuarios/mecanicos", ADMIN_Y_RECEP),
-            new Endpoint("POST", "/api/ordenes", ADMIN_Y_RECEP));
+            new Endpoint("POST", "/api/ordenes", ADMIN_Y_RECEP),
+            new Endpoint("GET", "/api/ordenes", TODOS),
+            new Endpoint("GET", "/api/ordenes/1", TODOS),
+            new Endpoint("PUT", "/api/ordenes/1", ADMIN_Y_RECEP),
+            new Endpoint("PATCH", "/api/ordenes/1/estado", TODOS),
+            new Endpoint("GET", "/api/ordenes/1/historial", TODOS),
+            new Endpoint("PATCH", "/api/ordenes/1/diagnostico", ADMIN_Y_MEC));
 
     @Autowired
     MockMvc mvc;

@@ -25,6 +25,7 @@ public class SecurityConfig {
 
     private static final String ADMIN = "ADMINISTRADOR";
     private static final String RECEPCION = "RECEPCIONISTA";
+    private static final String MECANICO = "MECANICO";
 
     @Bean
     SecurityFilterChain filtros(HttpSecurity http, ErrorSeguridad errores) throws Exception {
@@ -43,8 +44,10 @@ public class SecurityConfig {
                         // La Recepcionista elige mecánico al crear órdenes; va antes de la regla general de usuarios.
                         .requestMatchers(HttpMethod.GET, "/api/usuarios/mecanicos").hasAnyRole(ADMIN, RECEPCION)
                         .requestMatchers("/api/usuarios/**").hasRole(ADMIN)
-                        // El Mecánico no crea órdenes; qué órdenes puede ver lo controla OrdenService.
+                        // El Mecánico no crea ni edita órdenes; qué órdenes puede ver lo controla OrdenService.
                         .requestMatchers(HttpMethod.POST, "/api/ordenes").hasAnyRole(ADMIN, RECEPCION)
+                        .requestMatchers(HttpMethod.PUT, "/api/ordenes/*").hasAnyRole(ADMIN, RECEPCION)
+                        .requestMatchers(HttpMethod.PATCH, "/api/ordenes/*/diagnostico").hasAnyRole(ADMIN, MECANICO)
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(o -> o
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(leerRoles()))

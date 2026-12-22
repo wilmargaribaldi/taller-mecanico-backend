@@ -1,20 +1,29 @@
 package pe.edu.taller.service;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import pe.edu.taller.dto.DiagnosticoRequest;
+import pe.edu.taller.dto.EstadoRequest;
+import pe.edu.taller.dto.HistorialResponse;
 import pe.edu.taller.dto.MecanicoResponse;
+import pe.edu.taller.dto.OrdenEdicion;
+import pe.edu.taller.dto.OrdenListadoResponse;
 import pe.edu.taller.dto.OrdenRequest;
 import pe.edu.taller.dto.OrdenResponse;
 import pe.edu.taller.dto.OrdenResumenResponse;
+import pe.edu.taller.entity.Cotizacion;
 import pe.edu.taller.entity.DetalleRepuesto;
 import pe.edu.taller.entity.DetalleServicio;
 import pe.edu.taller.entity.HistorialEstado;
@@ -25,6 +34,8 @@ import pe.edu.taller.entity.Usuario;
 import pe.edu.taller.entity.Vehiculo;
 import pe.edu.taller.exception.ApiException;
 import pe.edu.taller.repository.ClienteRepository;
+import pe.edu.taller.repository.CotizacionRepository;
+import pe.edu.taller.repository.HistorialEstadoRepository;
 import pe.edu.taller.repository.OrdenServicioRepository;
 import pe.edu.taller.repository.RepuestoRepository;
 import pe.edu.taller.repository.ServicioRepository;
@@ -34,22 +45,33 @@ import pe.edu.taller.repository.VehiculoRepository;
 @Service
 public class OrdenService {
 
+    // A cada estado que se pide por PATCH solo se llega desde el anterior: no se saltan etapas.
+    private static final Map<String, String> ESTADO_PREVIO = Map.of(
+            "DIAGNOSTICO", "RECIBIDO", "REPARACION", "APROBADO", "LISTO", "REPARACION", "ENTREGADO", "LISTO");
+    // El total puede superar hasta en 10 % lo aprobado sin pedir una nueva cotización.
+    private static final BigDecimal TOLERANCIA = new BigDecimal("1.10");
+
     private final OrdenServicioRepository ordenRepository;
     private final ClienteRepository clienteRepository;
     private final VehiculoRepository vehiculoRepository;
     private final UsuarioRepository usuarioRepository;
     private final ServicioRepository servicioRepository;
     private final RepuestoRepository repuestoRepository;
+    private final HistorialEstadoRepository historialRepository;
+    private final CotizacionRepository cotizacionRepository;
 
     public OrdenService(OrdenServicioRepository ordenRepository, ClienteRepository clienteRepository,
             VehiculoRepository vehiculoRepository, UsuarioRepository usuarioRepository,
-            ServicioRepository servicioRepository, RepuestoRepository repuestoRepository) {
+            ServicioRepository servicioRepository, RepuestoRepository repuestoRepository,
+            HistorialEstadoRepository historialRepository, CotizacionRepository cotizacionRepository) {
         this.ordenRepository = ordenRepository;
         this.clienteRepository = clienteRepository;
         this.vehiculoRepository = vehiculoRepository;
         this.usuarioRepository = usuarioRepository;
         this.servicioRepository = servicioRepository;
         this.repuestoRepository = repuestoRepository;
+        this.historialRepository = historialRepository;
+        this.cotizacionRepository = cotizacionRepository;
     }
 
     @Transactional(readOnly = true)
@@ -58,8 +80,86 @@ public class OrdenService {
             throw ApiException.noEncontrado("No existe el cliente con id " + clienteId);
         }
         return ordenRepository.findByVehiculoClienteId(clienteId, pageable)
-                .map(o -> new OrdenResumenResponse(o.getCodigo(), o.getVehiculo().getPlaca(),
+                .map(o -> new OrdenResumenResponse(o.getId(), o.getCodigo(), o.getVehiculo().getPlaca(),
                         o.getFechaIngreso(), o.getEstado()));
+    }
+
+    @Transactional(readOnly = true)
+    public Page<OrdenListadoResponse> listar(String buscar, String estado, Long mecanicoId, LocalDate desde,
+            LocalDate hasta, Pageable pageable, String correo) {
+        if (desde != null && hasta != null && desde.isAfter(hasta)) {
+            throw ApiException.invalido("La fecha desde no puede ser posterior a la fecha hasta");
+        }
+        Usuario usuario = usuarioActual(correo);
+        // El Mecánico solo ve las suyas, pida lo que pida.
+        Long mecanico = esMecanico(usuario) ? usuario.getId() : mecanicoId;
+        String texto = buscar == null ? "" : buscar.trim().toLowerCase(Locale.ROOT);
+        return ordenRepository.buscar(texto, texto.replaceAll("[\\s-]", ""),
+                        estado == null ? "" : estado.trim().toUpperCase(Locale.ROOT), mecanico,
+                        desde == null ? null : desde.atStartOfDay(),
+                        hasta == null ? null : hasta.plusDays(1).atStartOfDay(), pageable)
+                .map(o -> new OrdenListadoResponse(o.getId(), o.getCodigo(), o.getVehiculo().getCliente().getNombres(),
+                        o.getVehiculo().getPlaca(), o.getMecanico().getNombre(), o.getEstado(),
+                        o.getFechaIngreso(), o.getTotal()));
+    }
+
+    @Transactional(readOnly = true)
+    public OrdenResponse obtener(Long id, String correo) {
+        Usuario usuario = usuarioActual(correo);
+        OrdenServicio orden = ordenRepository.findById(id).orElseThrow(() -> ordenNoExiste(id));
+        exigirAsignada(orden, usuario);
+        return aResponse(orden, ordenRepository.sumaPagos(id));
+    }
+
+    @Transactional(readOnly = true)
+    public Page<HistorialResponse> historial(Long id, Pageable pageable, String correo) {
+        Usuario usuario = usuarioActual(correo);
+        exigirAsignada(ordenRepository.findById(id).orElseThrow(() -> ordenNoExiste(id)), usuario);
+        return historialRepository.findByOrdenId(id, pageable)
+                .map(h -> new HistorialResponse(h.getFecha(), h.getEstado(), h.getUsuario().getNombre(),
+                        h.getComentario()));
+    }
+
+    @Transactional
+    public OrdenResponse cambiarEstado(Long id, EstadoRequest request, String correo) {
+        OrdenServicio orden = bloquear(id);
+        Usuario usuario = usuarioActual(correo);
+        exigirAsignada(orden, usuario);
+        String nuevo = request.estado();
+        String rol = usuario.getRol().getNombre();
+        boolean permitido = switch (rol) {
+            case "ADMINISTRADOR" -> true;
+            case "MECANICO" -> !nuevo.equals("ENTREGADO");
+            case "RECEPCIONISTA" -> nuevo.equals("ENTREGADO");
+            default -> false;
+        };
+        if (!permitido) {
+            throw ApiException.prohibido("Su rol no puede pasar una orden a " + nuevo);
+        }
+        exigirAbierta(orden);
+        if (!orden.getEstado().equals(ESTADO_PREVIO.get(nuevo))) {
+            throw ApiException.conflicto("No se puede pasar de " + orden.getEstado() + " a " + nuevo);
+        }
+
+        LocalDateTime ahora = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
+        BigDecimal pagado = ordenRepository.sumaPagos(id);
+        if (nuevo.equals("REPARACION")) {
+            montoAprobado(id);
+        } else if (nuevo.equals("LISTO")) {
+            BigDecimal aprobado = montoAprobado(id);
+            if (orden.getTotal().compareTo(aprobado.multiply(TOLERANCIA)) > 0) {
+                throw ApiException.conflicto("El total supera en más de 10 % lo aprobado (" + aprobado
+                        + "): se necesita una nueva cotización");
+            }
+        } else if (nuevo.equals("ENTREGADO")) {
+            if (orden.getTotal().compareTo(pagado) > 0 && !rol.equals("ADMINISTRADOR")) {
+                throw ApiException.conflicto("La orden tiene saldo pendiente: solo el Administrador puede entregarla");
+            }
+            orden.setFechaEntrega(ahora);
+        }
+        orden.setEstado(nuevo);
+        orden.getHistorial().add(new HistorialEstado(orden, usuario, nuevo, ahora, request.comentario()));
+        return aResponse(orden, pagado);
     }
 
     // Todo en una transacción: si algo falla, también se devuelve el stock ya descontado.
@@ -115,15 +215,79 @@ public class OrdenService {
         return aResponse(orden, BigDecimal.ZERO);
     }
 
+    // Para modificar una orden. Debe ser la primera lectura de la transacción: así lo que se lea después
+    // incluye lo que confirmó quien tenía antes el bloqueo.
+    private OrdenServicio bloquear(Long id) {
+        return ordenRepository.bloquear(id).orElseThrow(() -> ordenNoExiste(id));
+    }
+
+    private static ApiException ordenNoExiste(Long id) {
+        return ApiException.noEncontrado("No existe la orden con id " + id);
+    }
+
+    private static void exigirAsignada(OrdenServicio orden, Usuario usuario) {
+        if (esMecanico(usuario) && !orden.getMecanico().getId().equals(usuario.getId())) {
+            throw ApiException.prohibido("La orden está asignada a otro mecánico");
+        }
+    }
+
+    private static void exigirAbierta(OrdenServicio orden) {
+        if (orden.getEstado().equals("ENTREGADO") || orden.getEstado().equals("CANCELADO")) {
+            throw ApiException.conflicto("Una orden en estado " + orden.getEstado() + " no se puede modificar");
+        }
+    }
+
+    private BigDecimal montoAprobado(Long ordenId) {
+        return cotizacionRepository.findFirstByOrdenIdAndEstadoOrderByIdDesc(ordenId, "APROBADA")
+                .map(Cotizacion::getMonto)
+                .orElseThrow(() -> ApiException.conflicto("La orden no tiene una cotización aprobada"));
+    }
+
+    @Transactional
+    public OrdenResponse editar(Long id, OrdenEdicion request) {
+        OrdenServicio orden = bloquear(id);
+        exigirAbierta(orden);
+        if (request.fechaEntregaEst().isBefore(orden.getFechaIngreso().toLocalDate())) {
+            throw ApiException.invalido("La entrega estimada no puede ser anterior al ingreso");
+        }
+        // Solo se valida al cambiarlo: desactivar un mecánico no impide editar sus órdenes.
+        if (!orden.getMecanico().getId().equals(request.mecanicoId())) {
+            orden.setMecanico(mecanicoActivo(request.mecanicoId()));
+        }
+        orden.setFallaReportada(request.fallaReportada());
+        orden.setPrioridad(request.prioridad());
+        orden.setFechaEntregaEst(request.fechaEntregaEst());
+        return aResponse(orden, ordenRepository.sumaPagos(id));
+    }
+
+    // La Recepcionista no llega aquí (ver SecurityConfig).
+    @Transactional
+    public OrdenResponse diagnosticar(Long id, DiagnosticoRequest request, String correo) {
+        OrdenServicio orden = bloquear(id);
+        exigirAsignada(orden, usuarioActual(correo));
+        exigirAbierta(orden);
+        if (request.diagnostico() != null) {
+            orden.setDiagnostico(request.diagnostico());
+        }
+        if (request.trabajosRealizados() != null) {
+            orden.setTrabajosRealizados(request.trabajosRealizados());
+        }
+        return aResponse(orden, ordenRepository.sumaPagos(id));
+    }
+
     private Usuario usuarioActual(String correo) {
         return usuarioRepository.findByCorreo(correo)
                 .orElseThrow(() -> ApiException.noAutorizado("Sesión no válida"));
     }
 
+    private static boolean esMecanico(Usuario usuario) {
+        return usuario.getRol().getNombre().equals("MECANICO");
+    }
+
     private Usuario mecanicoActivo(Long id) {
         Usuario mecanico = usuarioRepository.findById(id)
                 .orElseThrow(() -> ApiException.noEncontrado("No existe el usuario con id " + id));
-        if (!mecanico.getActivo() || !mecanico.getRol().getNombre().equals("MECANICO")) {
+        if (!mecanico.getActivo() || !esMecanico(mecanico)) {
             throw ApiException.invalido("El usuario " + mecanico.getNombre() + " no es un mecánico activo");
         }
         return mecanico;
