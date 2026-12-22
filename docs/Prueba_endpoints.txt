@@ -710,5 +710,6 @@ Reglas: estado APROBADA o RECHAZADA. medio (por dónde respondió el cliente) PR
         WHATSAPP o CORREO. Se guardan el usuario y la fecha. Solo si está PENDIENTE y la orden no
         está anulada.
 Respuesta 200: la cotización respondida. Si se aprueba, la orden pasa a APROBADO (queda en el
-               historial); si se rechaza, sigue en COTIZADO y admite otra cotización.
+               historial). Si se rechaza y no había otra aprobada, sigue en COTIZADO y admite otra
+               cotización; si ya había una (nueva cotización por sobrecosto), vuelve a APROBADO.
 Errores: 400 datos inválidos | 403 Mecánico | 404 no existe | 409 ya respondida u orden anulada

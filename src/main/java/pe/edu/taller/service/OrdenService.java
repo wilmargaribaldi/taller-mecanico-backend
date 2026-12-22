@@ -386,10 +386,14 @@ public class OrdenService {
         Usuario usuario = usuarioActual(correo);
         LocalDateTime ahora = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
         cotizacion.responder(request.estado(), request.medio(), usuario, ahora);
-        // Si se rechaza, la orden sigue en COTIZADO y admite otra cotización.
-        if (request.estado().equals("APROBADA")) {
+        // Si se rechaza una nueva cotización (por sobrecosto), la aprobada antes sigue vigente. Si no había
+        // ninguna, la orden sigue en COTIZADO y admite otra.
+        boolean aprueba = request.estado().equals("APROBADA");
+        if (aprueba || cotizacionRepository
+                .findFirstByOrdenIdAndEstadoOrderByIdDesc(orden.getId(), "APROBADA").isPresent()) {
             orden.setEstado("APROBADO");
-            orden.getHistorial().add(new HistorialEstado(orden, usuario, orden.getEstado(), ahora, null));
+            orden.getHistorial().add(new HistorialEstado(orden, usuario, orden.getEstado(), ahora,
+                    aprueba ? null : "Nueva cotización rechazada: sigue vigente la anterior"));
         }
         return aResponse(cotizacion);
     }

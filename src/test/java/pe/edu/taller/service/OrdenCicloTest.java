@@ -558,6 +558,22 @@ class OrdenCicloTest {
         assertThat(orden.getHistorial()).isEmpty();
     }
 
+    @Test
+    void rechazarElSobrecostoVuelveALoAprobadoPeroSigueBloqueandoListo() {
+        entra(1L, "ADMINISTRADOR");
+        aprobado("100.00");
+        OrdenServicio orden = orden("COTIZADO", "130.00");
+        pendiente(orden);
+
+        responder("RECHAZADA");
+
+        assertThat(orden.getEstado()).isEqualTo("APROBADO");
+        assertThat(orden.getHistorial()).singleElement()
+                .satisfies(h -> assertThat(h.getComentario()).contains("rechazada"));
+        pasarA("REPARACION");
+        esperaError(HttpStatus.CONFLICT, () -> pasarA("LISTO"));
+    }
+
     @ParameterizedTest
     @CsvSource({"APROBADA", "RECHAZADA"})
     void noSeRespondeDosVeces(String anterior) {
