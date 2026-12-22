@@ -11,7 +11,7 @@ El backend del Sprint 1 está fusionado (25 de 48 endpoints, pruebas en verde). 
 | Parte | Contenido | Necesita | Hecha |
 |---|---|---|---|
 | 0 | Preparación | — | [ ] |
-| B1 | Crear, listar y ver órdenes | 0 | [ ] |
+| B1 | Crear, listar y ver órdenes | 0 | [x] |
 | B2 | Editar, estado, diagnóstico, historial | B1 | [ ] |
 | B3 | Repuestos de la orden y anular | B2 | [ ] |
 | B4 | Cotizaciones | B2 | [ ] |
@@ -151,5 +151,6 @@ Antes de cada parte, revisar la pantalla en Figma (`docs/Figma.txt`). Cada formu
 ## Limitaciones conocidas y lo que queda fuera
 - El token vence 30 minutos después del login, no por inactividad como pide RNF-02. Renovarlo requiere un endpoint que no está entre los 48; decidirlo antes de la entrega final.
 - Editar un repuesto reemplaza el stock: un formulario abierto hace rato puede borrar descuentos hechos por órdenes.
+- La fecha de ingreso y la validación de la entrega estimada usan la zona horaria del servidor: en Docker definir `TZ=America/Lima` (en UTC, desde las 19:00 se rechazaría una entrega para el mismo día).
 - No hay endpoint para agregar servicios a una orden ya creada; los costos extra solo entran como repuestos.
 - Para el Sprint 3: pagos, dashboard, reportes, Docker, SonarQube y manual de usuario.
