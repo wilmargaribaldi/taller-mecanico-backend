@@ -7,17 +7,21 @@ import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import pe.edu.taller.dto.EstadoRequest;
+import pe.edu.taller.dto.HistorialResponse;
 import pe.edu.taller.dto.MecanicoResponse;
 import pe.edu.taller.dto.OrdenListadoResponse;
 import pe.edu.taller.dto.OrdenRequest;
 import pe.edu.taller.dto.OrdenResponse;
 import pe.edu.taller.dto.OrdenResumenResponse;
+import pe.edu.taller.entity.Cotizacion;
 import pe.edu.taller.entity.DetalleRepuesto;
 import pe.edu.taller.entity.DetalleServicio;
 import pe.edu.taller.entity.HistorialEstado;
@@ -28,6 +32,8 @@ import pe.edu.taller.entity.Usuario;
 import pe.edu.taller.entity.Vehiculo;
 import pe.edu.taller.exception.ApiException;
 import pe.edu.taller.repository.ClienteRepository;
+import pe.edu.taller.repository.CotizacionRepository;
+import pe.edu.taller.repository.HistorialEstadoRepository;
 import pe.edu.taller.repository.OrdenServicioRepository;
 import pe.edu.taller.repository.RepuestoRepository;
 import pe.edu.taller.repository.ServicioRepository;
@@ -37,22 +43,33 @@ import pe.edu.taller.repository.VehiculoRepository;
 @Service
 public class OrdenService {
 
+    // A cada estado que se pide por PATCH solo se llega desde el anterior: no se saltan etapas.
+    private static final Map<String, String> ESTADO_PREVIO = Map.of(
+            "DIAGNOSTICO", "RECIBIDO", "REPARACION", "APROBADO", "LISTO", "REPARACION", "ENTREGADO", "LISTO");
+    // El total puede superar hasta en 10 % lo aprobado sin pedir una nueva cotización.
+    private static final BigDecimal TOLERANCIA = new BigDecimal("1.10");
+
     private final OrdenServicioRepository ordenRepository;
     private final ClienteRepository clienteRepository;
     private final VehiculoRepository vehiculoRepository;
     private final UsuarioRepository usuarioRepository;
     private final ServicioRepository servicioRepository;
     private final RepuestoRepository repuestoRepository;
+    private final HistorialEstadoRepository historialRepository;
+    private final CotizacionRepository cotizacionRepository;
 
     public OrdenService(OrdenServicioRepository ordenRepository, ClienteRepository clienteRepository,
             VehiculoRepository vehiculoRepository, UsuarioRepository usuarioRepository,
-            ServicioRepository servicioRepository, RepuestoRepository repuestoRepository) {
+            ServicioRepository servicioRepository, RepuestoRepository repuestoRepository,
+            HistorialEstadoRepository historialRepository, CotizacionRepository cotizacionRepository) {
         this.ordenRepository = ordenRepository;
         this.clienteRepository = clienteRepository;
         this.vehiculoRepository = vehiculoRepository;
         this.usuarioRepository = usuarioRepository;
         this.servicioRepository = servicioRepository;
         this.repuestoRepository = repuestoRepository;
+        this.historialRepository = historialRepository;
+        this.cotizacionRepository = cotizacionRepository;
     }
 
     @Transactional(readOnly = true)
@@ -87,12 +104,60 @@ public class OrdenService {
     @Transactional(readOnly = true)
     public OrdenResponse obtener(Long id, String correo) {
         Usuario usuario = usuarioActual(correo);
-        OrdenServicio orden = ordenRepository.findById(id)
-                .orElseThrow(() -> ApiException.noEncontrado("No existe la orden con id " + id));
-        if (esMecanico(usuario) && !orden.getMecanico().getId().equals(usuario.getId())) {
-            throw ApiException.prohibido("Solo puede ver las órdenes que tiene asignadas");
-        }
+        OrdenServicio orden = ordenRepository.findById(id).orElseThrow(() -> ordenNoExiste(id));
+        exigirAsignada(orden, usuario);
         return aResponse(orden, ordenRepository.sumaPagos(id));
+    }
+
+    @Transactional(readOnly = true)
+    public Page<HistorialResponse> historial(Long id, Pageable pageable, String correo) {
+        Usuario usuario = usuarioActual(correo);
+        exigirAsignada(ordenRepository.findById(id).orElseThrow(() -> ordenNoExiste(id)), usuario);
+        return historialRepository.findByOrdenId(id, pageable)
+                .map(h -> new HistorialResponse(h.getFecha(), h.getEstado(), h.getUsuario().getNombre(),
+                        h.getComentario()));
+    }
+
+    @Transactional
+    public OrdenResponse cambiarEstado(Long id, EstadoRequest request, String correo) {
+        OrdenServicio orden = bloquear(id);
+        Usuario usuario = usuarioActual(correo);
+        exigirAsignada(orden, usuario);
+        String nuevo = request.estado();
+        String rol = usuario.getRol().getNombre();
+        boolean permitido = switch (rol) {
+            case "ADMINISTRADOR" -> true;
+            case "MECANICO" -> !nuevo.equals("ENTREGADO");
+            case "RECEPCIONISTA" -> nuevo.equals("ENTREGADO");
+            default -> false;
+        };
+        if (!permitido) {
+            throw ApiException.prohibido("Su rol no puede pasar una orden a " + nuevo);
+        }
+        exigirAbierta(orden);
+        if (!orden.getEstado().equals(ESTADO_PREVIO.get(nuevo))) {
+            throw ApiException.conflicto("No se puede pasar de " + orden.getEstado() + " a " + nuevo);
+        }
+
+        LocalDateTime ahora = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
+        BigDecimal pagado = ordenRepository.sumaPagos(id);
+        if (nuevo.equals("REPARACION")) {
+            montoAprobado(id);
+        } else if (nuevo.equals("LISTO")) {
+            BigDecimal aprobado = montoAprobado(id);
+            if (orden.getTotal().compareTo(aprobado.multiply(TOLERANCIA)) > 0) {
+                throw ApiException.conflicto("El total supera en más de 10 % lo aprobado (" + aprobado
+                        + "): se necesita una nueva cotización");
+            }
+        } else if (nuevo.equals("ENTREGADO")) {
+            if (orden.getTotal().compareTo(pagado) > 0 && !rol.equals("ADMINISTRADOR")) {
+                throw ApiException.conflicto("La orden tiene saldo pendiente: solo el Administrador puede entregarla");
+            }
+            orden.setFechaEntrega(ahora);
+        }
+        orden.setEstado(nuevo);
+        orden.getHistorial().add(new HistorialEstado(orden, usuario, nuevo, ahora, request.comentario()));
+        return aResponse(orden, pagado);
     }
 
     // Todo en una transacción: si algo falla, también se devuelve el stock ya descontado.
@@ -146,6 +211,34 @@ public class OrdenService {
         orden.setCodigo("OS-%06d".formatted(orden.getId()));
         // Una orden nueva no tiene pagos.
         return aResponse(orden, BigDecimal.ZERO);
+    }
+
+    // Para modificar una orden. Debe ser la primera lectura de la transacción: así lo que se lea después
+    // incluye lo que confirmó quien tenía antes el bloqueo.
+    private OrdenServicio bloquear(Long id) {
+        return ordenRepository.bloquear(id).orElseThrow(() -> ordenNoExiste(id));
+    }
+
+    private static ApiException ordenNoExiste(Long id) {
+        return ApiException.noEncontrado("No existe la orden con id " + id);
+    }
+
+    private static void exigirAsignada(OrdenServicio orden, Usuario usuario) {
+        if (esMecanico(usuario) && !orden.getMecanico().getId().equals(usuario.getId())) {
+            throw ApiException.prohibido("La orden está asignada a otro mecánico");
+        }
+    }
+
+    private static void exigirAbierta(OrdenServicio orden) {
+        if (orden.getEstado().equals("ENTREGADO") || orden.getEstado().equals("CANCELADO")) {
+            throw ApiException.conflicto("Una orden en estado " + orden.getEstado() + " no se puede modificar");
+        }
+    }
+
+    private BigDecimal montoAprobado(Long ordenId) {
+        return cotizacionRepository.findFirstByOrdenIdAndEstadoOrderByIdDesc(ordenId, "APROBADA")
+                .map(Cotizacion::getMonto)
+                .orElseThrow(() -> ApiException.conflicto("La orden no tiene una cotización aprobada"));
     }
 
     private Usuario usuarioActual(String correo) {

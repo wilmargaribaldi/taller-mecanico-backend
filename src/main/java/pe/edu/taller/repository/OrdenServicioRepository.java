@@ -1,11 +1,14 @@
 package pe.edu.taller.repository;
 
 import java.math.BigDecimal;
+import jakarta.persistence.LockModeType;
 import java.time.LocalDateTime;
+import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import pe.edu.taller.entity.OrdenServicio;
 
@@ -16,6 +19,11 @@ public interface OrdenServicioRepository extends JpaRepository<OrdenServicio, Lo
     Page<OrdenServicio> findByVehiculoClienteId(Long clienteId, Pageable pageable);
 
     boolean existsByVehiculoId(Long vehiculoId);
+
+    // SELECT ... FOR UPDATE: dos cambios sobre la misma orden se hacen uno después del otro.
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT o FROM OrdenServicio o WHERE o.id = :id")
+    Optional<OrdenServicio> bloquear(Long id);
 
     // Texto vacío o null = sin ese filtro. placa es el texto buscado sin guion. hasta es exclusivo.
     @EntityGraph(attributePaths = {"vehiculo.cliente", "mecanico"})

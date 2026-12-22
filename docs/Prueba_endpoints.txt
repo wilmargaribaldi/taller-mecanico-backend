@@ -551,3 +551,35 @@ Body: ninguno
 
 Respuesta 200: la orden con cliente, vehículo, mecánico, servicios, repuestos, total, pagado y saldo
 Errores: 403 Mecánico con una orden de otro | 404 no existe
+
+
+-------------------------------------------------------------
+33. Cambiar estado                                 (según el estado pedido)
+-------------------------------------------------------------
+PATCH http://localhost:8080/api/ordenes/1/estado
+
+Body:
+{ "estado": "DIAGNOSTICO", "comentario": "Vehículo en bahía 2" }
+
+Flujo: RECIBIDO -> DIAGNOSTICO -> COTIZADO -> APROBADO -> REPARACION -> LISTO -> ENTREGADO
+       (no se saltan etapas; COTIZADO y APROBADO salen de las cotizaciones, CANCELADO de anular).
+Quién:  Mecánico (solo sus órdenes) DIAGNOSTICO, REPARACION y LISTO | Recepcionista ENTREGADO
+        | Administrador los cuatro.
+Reglas: REPARACION exige una cotización aprobada. LISTO exige que el total no supere en más de 10 %
+        lo aprobado. ENTREGADO exige saldo 0, salvo que entregue el Administrador; guarda la fecha
+        de entrega. comentario es opcional (máximo 200).
+Respuesta 200: la orden con el nuevo estado
+Errores: 400 estado no válido | 403 rol u orden de otro mecánico | 404 no existe
+         | 409 transición no permitida, sin cotización aprobada, sobrecosto, saldo pendiente
+           u orden ENTREGADA o CANCELADA
+
+
+-------------------------------------------------------------
+34. Historial de estados                           (cualquier rol; el Mecánico solo las suyas)
+-------------------------------------------------------------
+GET   http://localhost:8080/api/ordenes/1/historial?page=0&size=50
+
+Body: ninguno
+
+Respuesta 200: página con fecha, estado, usuario y comentario, en orden cronológico
+Errores: 403 Mecánico con una orden de otro | 404 no existe

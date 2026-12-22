@@ -1,0 +1,198 @@
+package pe.edu.taller.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Optional;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
+import org.springframework.test.util.ReflectionTestUtils;
+import pe.edu.taller.dto.EstadoRequest;
+import pe.edu.taller.dto.OrdenResponse;
+import pe.edu.taller.entity.Cliente;
+import pe.edu.taller.entity.Cotizacion;
+import pe.edu.taller.entity.OrdenServicio;
+import pe.edu.taller.entity.Rol;
+import pe.edu.taller.entity.Usuario;
+import pe.edu.taller.entity.Vehiculo;
+import pe.edu.taller.exception.ApiException;
+import pe.edu.taller.repository.CotizacionRepository;
+import pe.edu.taller.repository.OrdenServicioRepository;
+import pe.edu.taller.repository.UsuarioRepository;
+
+// Qué se le puede hacer a una orden ya creada. La orden 12 está asignada al mecánico 3.
+@ExtendWith(MockitoExtension.class)
+class OrdenCicloTest {
+
+    private static final String CORREO = "usuario@taller.pe";
+
+    @Mock
+    OrdenServicioRepository ordenRepository;
+
+    @Mock
+    UsuarioRepository usuarioRepository;
+
+    @Mock
+    CotizacionRepository cotizacionRepository;
+
+    @InjectMocks
+    OrdenService service;
+
+    private static Usuario usuario(Long id, String rol) {
+        Rol r = mock(Rol.class);
+        lenient().when(r.getNombre()).thenReturn(rol);
+        Usuario u = new Usuario();
+        u.setRol(r);
+        u.setNombre("Usuario " + id);
+        ReflectionTestUtils.setField(u, "id", id);
+        return u;
+    }
+
+    private void entra(Long id, String rol) {
+        Usuario u = usuario(id, rol);
+        lenient().when(usuarioRepository.findByCorreo(CORREO)).thenReturn(Optional.of(u));
+    }
+
+    private OrdenServicio orden(String estado, String total) {
+        Vehiculo vehiculo = new Vehiculo();
+        vehiculo.setCliente(new Cliente());
+        OrdenServicio orden = new OrdenServicio();
+        orden.setVehiculo(vehiculo);
+        orden.setMecanico(usuario(3L, "MECANICO"));
+        orden.setEstado(estado);
+        orden.setTotal(new BigDecimal(total));
+        ReflectionTestUtils.setField(orden, "id", 12L);
+        lenient().when(ordenRepository.bloquear(12L)).thenReturn(Optional.of(orden));
+        lenient().when(ordenRepository.sumaPagos(12L)).thenReturn(BigDecimal.ZERO);
+        return orden;
+    }
+
+    private void aprobado(String monto) {
+        Cotizacion cotizacion = mock(Cotizacion.class);
+        lenient().when(cotizacion.getMonto()).thenReturn(new BigDecimal(monto));
+        lenient().when(cotizacionRepository.findFirstByOrdenIdAndEstadoOrderByIdDesc(12L, "APROBADA"))
+                .thenReturn(Optional.of(cotizacion));
+    }
+
+    private OrdenResponse pasarA(String estado) {
+        return service.cambiarEstado(12L, new EstadoRequest(estado, null), CORREO);
+    }
+
+    private static void esperaError(HttpStatus status, ThrowingCallable accion) {
+        assertThatThrownBy(accion).isInstanceOfSatisfying(ApiException.class,
+                e -> assertThat(e.getStatus()).isEqualTo(status));
+    }
+
+    // ---- Cambiar estado ----
+
+    // Todas las combinaciones de estado actual y estado pedido: solo cuatro son válidas.
+    @ParameterizedTest(name = "de {0}")
+    @CsvSource({
+            "RECIBIDO,DIAGNOSTICO", "DIAGNOSTICO,", "COTIZADO,", "APROBADO,REPARACION", "REPARACION,LISTO",
+            "LISTO,ENTREGADO", "ENTREGADO,", "CANCELADO,"})
+    void soloSeAvanzaAlEstadoSiguiente(String actual, String unicoValido) {
+        entra(1L, "ADMINISTRADOR");
+        aprobado("100.00");
+        for (String pedido : List.of("DIAGNOSTICO", "REPARACION", "LISTO", "ENTREGADO")) {
+            OrdenServicio orden = orden(actual, "100.00");
+            if (pedido.equals(unicoValido)) {
+                assertThat(pasarA(pedido).estado()).isEqualTo(pedido);
+                assertThat(orden.getHistorial()).singleElement()
+                        .satisfies(h -> assertThat(h.getEstado()).isEqualTo(pedido));
+            } else {
+                esperaError(HttpStatus.CONFLICT, () -> pasarA(pedido));
+                assertThat(orden.getEstado()).isEqualTo(actual);
+                assertThat(orden.getHistorial()).isEmpty();
+            }
+        }
+    }
+
+    @ParameterizedTest(name = "{0} pide {2}")
+    @CsvSource({
+            "MECANICO,RECIBIDO,DIAGNOSTICO,true", "MECANICO,APROBADO,REPARACION,true",
+            "MECANICO,REPARACION,LISTO,true", "MECANICO,LISTO,ENTREGADO,false",
+            "RECEPCIONISTA,RECIBIDO,DIAGNOSTICO,false", "RECEPCIONISTA,APROBADO,REPARACION,false",
+            "RECEPCIONISTA,REPARACION,LISTO,false", "RECEPCIONISTA,LISTO,ENTREGADO,true"})
+    void cadaRolPideSoloSusEstados(String rol, String actual, String pedido, boolean puede) {
+        entra(rol.equals("MECANICO") ? 3L : 2L, rol);
+        aprobado("100.00");
+        orden(actual, "0.00");
+
+        if (puede) {
+            assertThat(pasarA(pedido).estado()).isEqualTo(pedido);
+        } else {
+            esperaError(HttpStatus.FORBIDDEN, () -> pasarA(pedido));
+        }
+    }
+
+    @Test
+    void mecanicoNoCambiaLaOrdenDeOtro() {
+        entra(4L, "MECANICO");
+        orden("RECIBIDO", "100.00");
+
+        esperaError(HttpStatus.FORBIDDEN, () -> pasarA("DIAGNOSTICO"));
+    }
+
+    @Test
+    void sinCotizacionAprobadaNoSeRepara() {
+        entra(1L, "ADMINISTRADOR");
+        orden("APROBADO", "100.00");
+
+        esperaError(HttpStatus.CONFLICT, () -> pasarA("REPARACION"));
+    }
+
+    @Test
+    void elSobrecostoDeHastaDiezPorCientoSeAcepta() {
+        entra(1L, "ADMINISTRADOR");
+        aprobado("100.00");
+        orden("REPARACION", "110.00");
+
+        assertThat(pasarA("LISTO").estado()).isEqualTo("LISTO");
+    }
+
+    @Test
+    void elSobrecostoMayorExigeNuevaCotizacion() {
+        entra(1L, "ADMINISTRADOR");
+        aprobado("100.00");
+        orden("REPARACION", "110.01");
+
+        esperaError(HttpStatus.CONFLICT, () -> pasarA("LISTO"));
+    }
+
+    @Test
+    void conSaldoLaRecepcionistaNoEntrega() {
+        entra(2L, "RECEPCIONISTA");
+        orden("LISTO", "100.00");
+
+        esperaError(HttpStatus.CONFLICT, () -> pasarA("ENTREGADO"));
+    }
+
+    @Test
+    void conSaldoElAdministradorSiEntregaYQuedaLaFecha() {
+        entra(1L, "ADMINISTRADOR");
+        orden("LISTO", "100.00");
+
+        assertThat(pasarA("ENTREGADO").fechaEntrega()).isNotNull();
+    }
+
+    @Test
+    void pagadaLaRecepcionistaEntrega() {
+        entra(2L, "RECEPCIONISTA");
+        orden("LISTO", "100.00");
+        when(ordenRepository.sumaPagos(12L)).thenReturn(new BigDecimal("100.00"));
+
+        assertThat(pasarA("ENTREGADO").saldo()).isEqualByComparingTo("0");
+    }
+}
