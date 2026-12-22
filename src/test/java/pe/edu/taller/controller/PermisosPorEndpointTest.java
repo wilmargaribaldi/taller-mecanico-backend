@@ -43,7 +43,7 @@ import pe.edu.taller.service.VehiculoService;
  * Al sumar un endpoint nuevo hay que agregarlo a ENDPOINTS.
  */
 @WebMvcTest({AuthController.class, ClienteController.class, VehiculoController.class, ServicioController.class,
-        RepuestoController.class, UsuarioController.class})
+        RepuestoController.class, UsuarioController.class, OrdenController.class})
 @Import({SecurityConfig.class, ErrorSeguridad.class})
 class PermisosPorEndpointTest {
 
@@ -87,7 +87,8 @@ class PermisosPorEndpointTest {
             new Endpoint("POST", "/api/usuarios", SOLO_ADMIN),
             new Endpoint("PUT", "/api/usuarios/1", SOLO_ADMIN),
             new Endpoint("DELETE", "/api/usuarios/1", SOLO_ADMIN),
-            new Endpoint("GET", "/api/usuarios/mecanicos", ADMIN_Y_RECEP));
+            new Endpoint("GET", "/api/usuarios/mecanicos", ADMIN_Y_RECEP),
+            new Endpoint("POST", "/api/ordenes", ADMIN_Y_RECEP));
 
     @Autowired
     MockMvc mvc;
