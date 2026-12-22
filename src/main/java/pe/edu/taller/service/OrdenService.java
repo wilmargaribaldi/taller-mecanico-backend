@@ -1,10 +1,12 @@
 package pe.edu.taller.service;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
@@ -12,6 +14,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import pe.edu.taller.dto.MecanicoResponse;
+import pe.edu.taller.dto.OrdenListadoResponse;
 import pe.edu.taller.dto.OrdenRequest;
 import pe.edu.taller.dto.OrdenResponse;
 import pe.edu.taller.dto.OrdenResumenResponse;
@@ -58,8 +61,38 @@ public class OrdenService {
             throw ApiException.noEncontrado("No existe el cliente con id " + clienteId);
         }
         return ordenRepository.findByVehiculoClienteId(clienteId, pageable)
-                .map(o -> new OrdenResumenResponse(o.getCodigo(), o.getVehiculo().getPlaca(),
+                .map(o -> new OrdenResumenResponse(o.getId(), o.getCodigo(), o.getVehiculo().getPlaca(),
                         o.getFechaIngreso(), o.getEstado()));
+    }
+
+    @Transactional(readOnly = true)
+    public Page<OrdenListadoResponse> listar(String buscar, String estado, Long mecanicoId, LocalDate desde,
+            LocalDate hasta, Pageable pageable, String correo) {
+        if (desde != null && hasta != null && desde.isAfter(hasta)) {
+            throw ApiException.invalido("La fecha desde no puede ser posterior a la fecha hasta");
+        }
+        Usuario usuario = usuarioActual(correo);
+        // El Mecánico solo ve las suyas, pida lo que pida.
+        Long mecanico = esMecanico(usuario) ? usuario.getId() : mecanicoId;
+        String texto = buscar == null ? "" : buscar.trim().toLowerCase(Locale.ROOT);
+        return ordenRepository.buscar(texto, texto.replaceAll("[\\s-]", ""),
+                        estado == null ? "" : estado.trim().toUpperCase(Locale.ROOT), mecanico,
+                        desde == null ? null : desde.atStartOfDay(),
+                        hasta == null ? null : hasta.plusDays(1).atStartOfDay(), pageable)
+                .map(o -> new OrdenListadoResponse(o.getId(), o.getCodigo(), o.getVehiculo().getCliente().getNombres(),
+                        o.getVehiculo().getPlaca(), o.getMecanico().getNombre(), o.getEstado(),
+                        o.getFechaIngreso(), o.getTotal()));
+    }
+
+    @Transactional(readOnly = true)
+    public OrdenResponse obtener(Long id, String correo) {
+        Usuario usuario = usuarioActual(correo);
+        OrdenServicio orden = ordenRepository.findById(id)
+                .orElseThrow(() -> ApiException.noEncontrado("No existe la orden con id " + id));
+        if (esMecanico(usuario) && !orden.getMecanico().getId().equals(usuario.getId())) {
+            throw ApiException.prohibido("Solo puede ver las órdenes que tiene asignadas");
+        }
+        return aResponse(orden, ordenRepository.sumaPagos(id));
     }
 
     // Todo en una transacción: si algo falla, también se devuelve el stock ya descontado.
@@ -120,10 +153,14 @@ public class OrdenService {
                 .orElseThrow(() -> ApiException.noAutorizado("Sesión no válida"));
     }
 
+    private static boolean esMecanico(Usuario usuario) {
+        return usuario.getRol().getNombre().equals("MECANICO");
+    }
+
     private Usuario mecanicoActivo(Long id) {
         Usuario mecanico = usuarioRepository.findById(id)
                 .orElseThrow(() -> ApiException.noEncontrado("No existe el usuario con id " + id));
-        if (!mecanico.getActivo() || !mecanico.getRol().getNombre().equals("MECANICO")) {
+        if (!mecanico.getActivo() || !esMecanico(mecanico)) {
             throw ApiException.invalido("El usuario " + mecanico.getNombre() + " no es un mecánico activo");
         }
         return mecanico;

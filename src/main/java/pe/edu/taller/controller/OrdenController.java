@@ -1,13 +1,23 @@
 package pe.edu.taller.controller;
 
 import jakarta.validation.Valid;
+import java.time.LocalDate;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.web.PageableDefault;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import pe.edu.taller.dto.OrdenListadoResponse;
 import pe.edu.taller.dto.OrdenRequest;
 import pe.edu.taller.dto.OrdenResponse;
 import pe.edu.taller.service.OrdenService;
@@ -20,6 +30,24 @@ public class OrdenController {
 
     public OrdenController(OrdenService ordenService) {
         this.ordenService = ordenService;
+    }
+
+    // GET ?buscar=&estado=&mecanicoId=&desde=&hasta=&page=0&size=10 -> 200 | 400 (las más recientes primero)
+    @GetMapping
+    public Page<OrdenListadoResponse> listar(@RequestParam(required = false) String buscar,
+            @RequestParam(required = false) String estado,
+            @RequestParam(required = false) Long mecanicoId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate desde,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate hasta,
+            @PageableDefault(sort = {"fechaIngreso", "id"}, direction = Sort.Direction.DESC) Pageable pageable,
+            Authentication autenticacion) {
+        return ordenService.listar(buscar, estado, mecanicoId, desde, hasta, pageable, autenticacion.getName());
+    }
+
+    // GET /{id} -> 200 | 403 orden de otro mecánico | 404
+    @GetMapping("/{id}")
+    public OrdenResponse obtener(@PathVariable Long id, Authentication autenticacion) {
+        return ordenService.obtener(id, autenticacion.getName());
     }
 
     // POST -> 201 | 400 | 404 | 409 sin stock (solo Administrador y Recepcionista, ver SecurityConfig)

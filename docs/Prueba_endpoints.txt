@@ -1,6 +1,6 @@
 PRUEBA DE ENDPOINTS (Postman) - Sistema para Taller Mecánico
 =============================================================
-30 endpoints implementados (Sprint 1 y órdenes del Sprint 2).
+32 endpoints implementados (Sprint 1 y órdenes del Sprint 2).
 
 Base URL:   http://localhost:8080
 Token:      todos los endpoints, salvo el login, llevan  Authorization: Bearer {{token}}
@@ -22,7 +22,7 @@ Quién entra a qué
     Auth                      login público; me: cualquier rol con sesión
     Clientes y vehículos      Administrador, Recepcionista
     Servicios y repuestos     leer: cualquier rol con sesión | crear, editar, desactivar: Administrador
-    Órdenes                   crear: Administrador, Recepcionista
+    Órdenes                   crear: Administrador, Recepcionista | listar y ver: cualquier rol (Mecánico: las suyas)
     Usuarios                  Administrador (solo GET /mecanicos también para Recepcionista)
 
 Índice
@@ -32,7 +32,7 @@ Quién entra a qué
     SERVICIOS    15 listar | 16 crear | 17 editar | 18 desactivar
     REPUESTOS    19 listar | 20 ver | 21 crear | 22 editar | 23 desactivar
     USUARIOS     24 listar | 25 mecánicos | 26 ver | 27 crear | 28 editar | 29 desactivar
-    ÓRDENES      30 crear
+    ÓRDENES      30 crear | 31 listar | 32 ver
 
 Orden sugerido para probar de corrido: 1, 5 (guardar el id), 12, 16, 21, 27, y luego los demás.
 
@@ -166,7 +166,7 @@ GET   http://localhost:8080/api/clientes/1/ordenes?page=0&size=10
 
 Body: ninguno
 
-Respuesta 200: página con código, placa, fecha de ingreso y estado (las más recientes primero).
+Respuesta 200: página con id, código, placa, fecha de ingreso y estado (las más recientes primero).
                Mientras no existan órdenes, la página sale vacía.
 Errores: 404 el cliente no existe
 
@@ -523,3 +523,31 @@ Respuesta 201: la orden en estado RECIBIDO, con código OS-000001, cliente, veh�
                servicios, repuestos, total, pagado y saldo.
 Errores: 400 datos inválidos, mecánico, servicio o repuesto desactivado, o kilometraje menor
          | 403 Mecánico | 404 vehículo, mecánico, servicio o repuesto no existe | 409 stock insuficiente
+
+
+-------------------------------------------------------------
+31. Listar órdenes                                 (cualquier rol; el Mecánico solo las suyas)
+-------------------------------------------------------------
+GET   http://localhost:8080/api/ordenes?buscar=ABC&estado=RECIBIDO&mecanicoId=3&desde=2026-12-01&hasta=2026-12-31
+
+Body: ninguno
+Parámetros (todos opcionales):
+    buscar       texto en el código, la placa (ignora el guion) o el nombre del cliente
+    estado       RECIBIDO, DIAGNOSTICO, COTIZADO, APROBADO, REPARACION, LISTO, ENTREGADO o CANCELADO
+    mecanicoId   se ignora si quien consulta es Mecánico
+    desde, hasta fecha de ingreso (AAAA-MM-DD), ambas incluidas
+
+Respuesta 200: página con id, código, cliente, placa, mecánico, estado, fecha de ingreso y total
+               (las más recientes primero).
+Errores: 400 fecha mal escrita o desde posterior a hasta | 401 sin sesión
+
+
+-------------------------------------------------------------
+32. Ver orden                                      (cualquier rol; el Mecánico solo las suyas)
+-------------------------------------------------------------
+GET   http://localhost:8080/api/ordenes/1
+
+Body: ninguno
+
+Respuesta 200: la orden con cliente, vehículo, mecánico, servicios, repuestos, total, pagado y saldo
+Errores: 403 Mecánico con una orden de otro | 404 no existe
