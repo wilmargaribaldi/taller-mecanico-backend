@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import pe.edu.taller.dto.AnulacionRequest;
 import pe.edu.taller.dto.DiagnosticoRequest;
 import pe.edu.taller.dto.EstadoRequest;
 import pe.edu.taller.dto.HistorialResponse;
@@ -83,6 +84,13 @@ public class OrdenController {
     public OrdenResponse diagnosticar(@PathVariable Long id, @Valid @RequestBody DiagnosticoRequest request,
             Authentication autenticacion) {
         return ordenService.diagnosticar(id, request, autenticacion.getName());
+    }
+
+    // PATCH /{id}/anular -> 200 | 400 | 404 | 409 orden cerrada (solo Administrador, ver SecurityConfig)
+    @PatchMapping("/{id}/anular")
+    public OrdenResponse anular(@PathVariable Long id, @Valid @RequestBody AnulacionRequest request,
+            Authentication autenticacion) {
+        return ordenService.anular(id, request, autenticacion.getName());
     }
 
     // POST /{id}/repuestos -> 201 | 400 | 403 | 404 | 409 sin stock u orden LISTA o cerrada

@@ -23,6 +23,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.util.ReflectionTestUtils;
+import pe.edu.taller.dto.AnulacionRequest;
 import pe.edu.taller.dto.DiagnosticoRequest;
 import pe.edu.taller.dto.EstadoRequest;
 import pe.edu.taller.dto.OrdenEdicion;
@@ -404,6 +405,36 @@ class OrdenCicloTest {
 
         esperaError(HttpStatus.CONFLICT, () -> service.quitarRepuesto(12L, 7L, CORREO));
         assertThat(orden.getRepuestos()).hasSize(1);
+        verifyNoInteractions(repuestoRepository);
+    }
+
+    // ---- Anular ----
+
+    private OrdenResponse anular() {
+        return service.anular(12L, new AnulacionRequest("El cliente desistió"), CORREO);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"RECIBIDO", "COTIZADO", "REPARACION", "LISTO"})
+    void anularDevuelveElStockYConservaElDetalle(String estado) {
+        entra(1L, "ADMINISTRADOR");
+        OrdenServicio orden = ordenConRepuesto(estado);
+
+        assertThat(anular().estado()).isEqualTo("CANCELADO");
+        verify(repuestoRepository).devolverStock(5L, 2);
+        assertThat(orden.getRepuestos()).hasSize(1);
+        assertThat(orden.getHistorial()).singleElement()
+                .satisfies(h -> assertThat(h.getComentario()).isEqualTo("El cliente desistió"));
+    }
+
+    // CANCELADO cubre la doble anulación: el stock no se devuelve dos veces.
+    @ParameterizedTest
+    @CsvSource({"ENTREGADO", "CANCELADO"})
+    void ordenCerradaNoSeAnula(String estado) {
+        entra(1L, "ADMINISTRADOR");
+        ordenConRepuesto(estado);
+
+        esperaError(HttpStatus.CONFLICT, this::anular);
         verifyNoInteractions(repuestoRepository);
     }
 

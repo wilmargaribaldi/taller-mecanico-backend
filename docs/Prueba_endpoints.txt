@@ -646,3 +646,17 @@ Reglas: el número final es el id del detalle (no el del repuesto). Devuelve el 
 Respuesta 204: sin contenido
 Errores: 403 orden de otro mecánico | 404 la orden no existe o no tiene ese detalle
          | 409 orden ENTREGADA o CANCELADA
+
+
+-------------------------------------------------------------
+39. Anular orden                                   (Administrador)
+-------------------------------------------------------------
+PATCH http://localhost:8080/api/ordenes/1/anular
+
+Body:
+{ "comentario": "El cliente desistió" }
+
+Reglas: comentario obligatorio (máximo 200). Devuelve el stock de todos los repuestos; los detalles se
+        conservan. No se anula una orden ENTREGADA ni una ya CANCELADA.
+Respuesta 200: la orden en estado CANCELADO
+Errores: 400 sin comentario | 403 Recepcionista o Mecánico | 404 no existe | 409 orden cerrada

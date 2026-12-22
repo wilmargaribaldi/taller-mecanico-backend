@@ -14,6 +14,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import pe.edu.taller.dto.AnulacionRequest;
 import pe.edu.taller.dto.DiagnosticoRequest;
 import pe.edu.taller.dto.EstadoRequest;
 import pe.edu.taller.dto.HistorialResponse;
@@ -306,6 +307,22 @@ public class OrdenService {
         orden.getRepuestos().remove(detalle);
         orden.setTotal(orden.getTotal().subtract(importe(detalle)));
         repuestoRepository.devolverStock(detalle.getRepuesto().getId(), detalle.getCantidad());
+    }
+
+    // Solo el Administrador llega aquí (ver SecurityConfig). Los detalles se conservan como registro.
+    @Transactional
+    public OrdenResponse anular(Long id, AnulacionRequest request, String correo) {
+        OrdenServicio orden = bloquear(id);
+        exigirAbierta(orden);
+        Usuario usuario = usuarioActual(correo);
+        // En orden de id, igual que al crear: evita interbloqueos.
+        orden.getRepuestos().stream()
+                .sorted(Comparator.comparing((DetalleRepuesto d) -> d.getRepuesto().getId()))
+                .forEach(d -> repuestoRepository.devolverStock(d.getRepuesto().getId(), d.getCantidad()));
+        orden.setEstado("CANCELADO");
+        orden.getHistorial().add(new HistorialEstado(orden, usuario, orden.getEstado(),
+                LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS), request.comentario()));
+        return aResponse(orden, ordenRepository.sumaPagos(id));
     }
 
     private static BigDecimal importe(DetalleRepuesto detalle) {

@@ -48,6 +48,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/ordenes").hasAnyRole(ADMIN, RECEPCION)
                         .requestMatchers(HttpMethod.PUT, "/api/ordenes/*").hasAnyRole(ADMIN, RECEPCION)
                         .requestMatchers(HttpMethod.PATCH, "/api/ordenes/*/diagnostico").hasAnyRole(ADMIN, MECANICO)
+                        .requestMatchers(HttpMethod.PATCH, "/api/ordenes/*/anular").hasRole(ADMIN)
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(o -> o
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(leerRoles()))
