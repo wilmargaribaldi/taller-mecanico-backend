@@ -27,6 +27,7 @@ import pe.edu.taller.dto.OrdenRequest;
 import pe.edu.taller.dto.OrdenResponse;
 import pe.edu.taller.dto.OrdenResumenResponse;
 import pe.edu.taller.dto.RepuestoAgregadoResponse;
+import pe.edu.taller.dto.RespuestaCotizacionRequest;
 import pe.edu.taller.entity.Cotizacion;
 import pe.edu.taller.entity.DetalleRepuesto;
 import pe.edu.taller.entity.DetalleServicio;
@@ -368,6 +369,29 @@ public class OrdenService {
         orden.setEstado("COTIZADO");
         orden.getHistorial().add(new HistorialEstado(orden, usuarioActual(correo), orden.getEstado(), ahora, null));
         return aResponse(cotizacionRepository.save(new Cotizacion(orden, request.monto(), ahora)));
+    }
+
+    @Transactional
+    public CotizacionResponse responderCotizacion(Long cotizacionId, RespuestaCotizacionRequest request,
+            String correo) {
+        // Primero los dos bloqueos, sin otras lecturas antes: dos respuestas a la vez no pasan ambas.
+        Cotizacion cotizacion = cotizacionRepository.bloquear(cotizacionId).orElseThrow(
+                () -> ApiException.noEncontrado("No existe la cotización con id " + cotizacionId));
+        OrdenServicio orden = bloquear(cotizacion.getOrden().getId());
+        exigirAbierta(orden);
+        if (!cotizacion.getEstado().equals("PENDIENTE")) {
+            throw ApiException.conflicto("La cotización ya fue respondida: " + cotizacion.getEstado());
+        }
+
+        Usuario usuario = usuarioActual(correo);
+        LocalDateTime ahora = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
+        cotizacion.responder(request.estado(), request.medio(), usuario, ahora);
+        // Si se rechaza, la orden sigue en COTIZADO y admite otra cotización.
+        if (request.estado().equals("APROBADA")) {
+            orden.setEstado("APROBADO");
+            orden.getHistorial().add(new HistorialEstado(orden, usuario, orden.getEstado(), ahora, null));
+        }
+        return aResponse(cotizacion);
     }
 
     private static CotizacionResponse aResponse(Cotizacion c) {

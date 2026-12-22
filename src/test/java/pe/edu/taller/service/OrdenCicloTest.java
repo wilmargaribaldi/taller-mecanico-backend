@@ -34,6 +34,7 @@ import pe.edu.taller.dto.OrdenEdicion;
 import pe.edu.taller.dto.OrdenRequest;
 import pe.edu.taller.dto.OrdenResponse;
 import pe.edu.taller.dto.RepuestoAgregadoResponse;
+import pe.edu.taller.dto.RespuestaCotizacionRequest;
 import pe.edu.taller.entity.Cliente;
 import pe.edu.taller.entity.Cotizacion;
 import pe.edu.taller.entity.DetalleRepuesto;
@@ -513,6 +514,72 @@ class OrdenCicloTest {
     @Test
     void listarCotizacionesDeUnaOrdenInexistenteDaNoEncontrado() {
         esperaError(HttpStatus.NOT_FOUND, () -> service.listarCotizaciones(99L, Pageable.unpaged()));
+    }
+
+    // ---- Aprobar o rechazar ----
+
+    // La cotización 8, pendiente, de la orden 12.
+    private Cotizacion pendiente(OrdenServicio orden) {
+        Cotizacion cotizacion = new Cotizacion(orden, new BigDecimal("150.00"), INGRESO.atTime(10, 0));
+        ReflectionTestUtils.setField(cotizacion, "id", 8L);
+        lenient().when(cotizacionRepository.bloquear(8L)).thenReturn(Optional.of(cotizacion));
+        return cotizacion;
+    }
+
+    private CotizacionResponse responder(String estado) {
+        return service.responderCotizacion(8L, new RespuestaCotizacionRequest(estado, "WHATSAPP"), CORREO);
+    }
+
+    @Test
+    void aprobarDejaLaOrdenAprobadaYRegistraQuienYComo() {
+        entra(2L, "RECEPCIONISTA");
+        OrdenServicio orden = orden("COTIZADO", "100.00");
+        pendiente(orden);
+
+        CotizacionResponse r = responder("APROBADA");
+
+        assertThat(r.estado()).isEqualTo("APROBADA");
+        assertThat(r.medio()).isEqualTo("WHATSAPP");
+        assertThat(r.usuario()).isEqualTo("Usuario 2");
+        assertThat(r.fechaRespuesta()).isNotNull();
+        assertThat(orden.getEstado()).isEqualTo("APROBADO");
+        assertThat(orden.getHistorial()).singleElement()
+                .satisfies(h -> assertThat(h.getEstado()).isEqualTo("APROBADO"));
+    }
+
+    @Test
+    void rechazarDejaLaOrdenEnCotizado() {
+        entra(1L, "ADMINISTRADOR");
+        OrdenServicio orden = orden("COTIZADO", "100.00");
+        pendiente(orden);
+
+        assertThat(responder("RECHAZADA").estado()).isEqualTo("RECHAZADA");
+        assertThat(orden.getEstado()).isEqualTo("COTIZADO");
+        assertThat(orden.getHistorial()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"APROBADA", "RECHAZADA"})
+    void noSeRespondeDosVeces(String anterior) {
+        OrdenServicio orden = orden("COTIZADO", "100.00");
+        pendiente(orden).responder(anterior, "CORREO", usuario(1L, "ADMINISTRADOR"), INGRESO.atTime(11, 0));
+
+        esperaError(HttpStatus.CONFLICT, () -> responder("APROBADA"));
+        assertThat(orden.getEstado()).isEqualTo("COTIZADO");
+    }
+
+    @Test
+    void enUnaOrdenAnuladaNoSeResponde() {
+        OrdenServicio orden = orden("CANCELADO", "100.00");
+        Cotizacion cotizacion = pendiente(orden);
+
+        esperaError(HttpStatus.CONFLICT, () -> responder("APROBADA"));
+        assertThat(cotizacion.getEstado()).isEqualTo("PENDIENTE");
+    }
+
+    @Test
+    void cotizacionInexistenteDaNoEncontrado() {
+        esperaError(HttpStatus.NOT_FOUND, () -> responder("APROBADA"));
     }
 
     @Test

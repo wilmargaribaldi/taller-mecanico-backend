@@ -44,6 +44,13 @@ public class Cotizacion {
         this.fechaEmision = fechaEmision;
     }
 
+    public void responder(String estado, String medio, Usuario usuario, LocalDateTime fecha) {
+        this.estado = estado;
+        this.medioRespuesta = medio;
+        this.usuario = usuario;
+        this.fechaRespuesta = fecha;
+    }
+
     public Long getId() { return id; }
     public OrdenServicio getOrden() { return orden; }
     public BigDecimal getMonto() { return monto; }
