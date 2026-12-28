@@ -17,7 +17,7 @@ El backend del Sprint 1 está fusionado (25 de 48 endpoints, pruebas en verde). 
 | B4 | Cotizaciones | B2 | [x] |
 | F1 | Angular: base, login y menú | 0 | [x] |
 | F2 | Angular: clientes y vehículos | F1 | [x] |
-| F3 | Angular: repuestos, servicios, usuarios | F1 | [ ] |
+| F3 | Angular: repuestos, servicios, usuarios | F1 | [x] |
 | F4 | Angular: listado y formulario de orden | F1, B1 | [ ] |
 | F5 | Angular: seguimiento de la orden | F4, B2, B3, B4 | [ ] |
 
